@@ -99,3 +99,26 @@ def test_cli_tui_command(monkeypatch):
     rc = cli.main(["tui", "--tab", "quotas", "--no-refresh"])
     assert rc in (0, None)
     assert seen == {"tab": "quotas", "refresh": False}
+
+
+def test_quotas_top_bar_hides_copilot_completions():
+    future = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
+    data = {
+        "accounts": [{
+            "provider": "copilot",
+            "plan": "Pro",
+            "status": "live",
+            "source": "copilot-api",
+            "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "windows": [
+                {"scope": "Premium requests", "name": "monthly", "seconds": 2592000, "used_pct": 10, "remaining_pct": 90, "resets_at": future},
+                {"scope": "Completions", "name": "monthly", "seconds": 2592000, "used_pct": 5, "remaining_pct": 95, "resets_at": future},
+            ],
+        }],
+        "errors": {},
+    }
+    summary, detail = tui.render_quotas_renderables(data)
+    windows_in_top_bar = summary.columns[2]._cells
+    assert any("Premium requests" in c for c in windows_in_top_bar)
+    assert not any("Completions" in c for c in windows_in_top_bar)
+    assert "Completions" in detail.plain

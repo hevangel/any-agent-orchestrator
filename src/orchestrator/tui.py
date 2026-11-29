@@ -294,12 +294,15 @@ def render_quotas_renderables(data):
 
     now = datetime.now(timezone.utc)
     for a in accounts:
-        ws = a.get("windows") or []
-        future = [w for w in ws if (_parse_iso(w.get("resets_at")) or now) > now]
+        all_ws = a.get("windows") or []
+        shown = [w for w in all_ws if not (a.get("provider") == "copilot" and (w.get("scope") or "").lower() == "completions")]
+        if all_ws and not shown:
+            continue
+        future = [w for w in shown if (_parse_iso(w.get("resets_at")) or now) > now]
         long_ws = [w for w in future if (w.get("seconds") or 0) >= 604800 or any(k in (w.get("name") or "").lower() for k in ("week", "month", "billing"))]
         picks = long_ws or sorted(future, key=lambda w: _parse_iso(w.get("resets_at")) or now)[:1]
-        if not picks and ws:
-            picks = [ws[0]]
+        if not picks and shown:
+            picks = [shown[0]]
         for w in picks:
             left = w.get("remaining_pct")
             left_s = f"{left}%" if left is not None else (w.get("label") or "—")
