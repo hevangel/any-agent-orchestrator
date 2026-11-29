@@ -13,7 +13,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Footer, Header, Input, Label, Select, Static, TabbedContent, TabPane
+from textual.widgets import Button, Footer, Header, Input, Label, Select, SelectionList, Static, TabbedContent, TabPane
 
 from orchestrator import fleet, server
 from orchestrator.collect import COLLECTORS
@@ -521,9 +521,10 @@ class AgentControlModal(_ModalBase):
                     f"{a.get('machine')}\0{a.get('name') or a.get('pane_id')}\0{a.get('workspace_id') or ''}")
                    for a in self.live_agents]
         with VerticalScroll(classes="modal-box"):
-            yield Label("[bold]Control running herdr agent[/]")
+            yield Label("[bold]Control running herdr agents[/] [dim](toggle multiple for Send prompt)[/]")
+            yield SelectionList(*[(lbl, val) for lbl, val in choices], id="c-multi")
             yield Select(choices or [("No running agents", "")], value=choices[0][1] if choices else "", id="c-target")
-            yield Input(placeholder="Prompt or keys to send", id="c-input")
+            yield Input(placeholder="Prompt to send (to checked agents, or selected agent)", id="c-input")
             yield Static("", id="c-log", classes="modal-log")
             yield Static("", id="c-msg")
             with Horizontal(classes="modal-row"):
@@ -554,6 +555,13 @@ class AgentControlModal(_ModalBase):
             self.query_one("#c-log", Static).update(res["text"] if res["ok"] else (res["error"] or "read failed"))
         elif bid == "c-send":
             txt = self.query_one("#c-input", Input).value
+            checked = self.query_one("#c-multi", SelectionList).selected
+            if checked:
+                targets = [{"machine": v.split("\0", 2)[0], "target": v.split("\0", 2)[1]} for v in checked]
+                res = fleet.send_agents_input(targets, txt)
+                self.query_one("#c-msg", Static).update(
+                    f"Sent to {len(targets)} agent(s)." if res["ok"] else "Sent with errors.")
+                return
             res = fleet.send_agent_input(t, txt, machine=m)
             self.query_one("#c-msg", Static).update("Sent." if res["ok"] else (res["error"] or "send failed"))
         elif bid in ("c-stop", "c-kill"):

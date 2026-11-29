@@ -119,6 +119,10 @@ ul.tree li { margin: 3px 0; overflow-wrap: anywhere; }
 .btn-sm { font: inherit; font-size: 11px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--ring); background: var(--page); color: var(--ink); cursor: pointer; }
 .btn-sm.danger { color: var(--critical); border-color: var(--critical); }
 .log-box { background: var(--page); border: 1px solid var(--grid); border-radius: 8px; padding: 10px; font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap; max-height: 280px; overflow: auto; margin-top: 8px; }
+tr.agent-row { cursor: pointer; }
+tr.agent-row:hover { background: color-mix(in srgb, var(--s1) 6%, transparent); }
+tr.agent-row.selected { background: color-mix(in srgb, var(--s1) 14%, transparent); }
+.sel-chips { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 12px; margin-top: 8px; }
 code { font-size: 12px; }
 details summary { cursor: pointer; color: var(--ink-2); font-size: 12px; margin-top: 8px; }
 </style>
@@ -284,6 +288,7 @@ function renderProjects(data) {
 /* ---------------------------------------------------- agents & schedules */
 let agentsBundle = null;
 let selectedLog = null;
+const selectedAgents = new Map();
 async function postJson(path, body) {
   const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
   return r.json();
@@ -310,55 +315,85 @@ function renderLiveAgentsCard() {
         h("button", { class: "btn-sm", onclick: () => { selectedLog = null; renderAgents(agentsBundle); } }, "Close")),
       h("pre", { class: "log-box" }, selectedLog.text || "(empty)"));
   }
-  const sendInput = h("input", { placeholder: "Send prompt or keys to selected agent…", style: "flex:1;min-width:200px" });
+  const sendInput = h("input", { placeholder: selectedAgents.size ? `Send prompt or keys to ${selectedAgents.size} selected agent(s)…` : "Click agent rows above to select, or enter target…", style: "flex:1;min-width:220px" });
   const targetInput = h("input", { placeholder: "Agent name or pane", style: "width:160px", value: selectedLog ? selectedLog.name : "" });
   const machineInput = h("input", { placeholder: "Machine (local)", style: "width:110px", value: selectedLog ? selectedLog.machine : "local" });
   const keysChk = h("input", { type: "checkbox" });
+  const selBar = selectedAgents.size ? h("div", { class: "sel-chips" },
+    h("span", { class: "meta" }, `Selected (${selectedAgents.size}):`),
+    ...[...selectedAgents.values()].map(s => h("span", { class: "chip", style: "margin-left:0" }, `${s.machine}:${s.target}`)),
+    h("button", { class: "btn-sm", onclick: () => { selectedAgents.clear(); renderAgents(agentsBundle); } }, "Clear")) : null;
   const sendRow = h("div", { class: "filters", style: "margin-top:10px" },
-    machineInput, targetInput, sendInput,
+    selectedAgents.size ? null : machineInput,
+    selectedAgents.size ? null : targetInput,
+    sendInput,
     h("label", { class: "meta", style: "display:inline-flex;gap:4px;align-items:center" }, keysChk, "keys"),
     h("button", { class: "btn-sm", onclick: async () => {
-      const t = targetInput.value.trim(), txt = sendInput.value;
-      if (!t || !txt) return;
+      const txt = sendInput.value;
+      if (!txt) return;
+      if (selectedAgents.size) {
+        const targets = [...selectedAgents.values()];
+        const res = await postJson("/api/agents/input", { targets, text: txt, keys: keysChk.checked });
+        const failed = (res.results || []).filter(r => !r.ok);
+        statusEl.textContent = res.ok
+          ? `Sent to ${targets.length} agent(s).`
+          : `Sent with errors: ${failed.map(f => `${f.machine}:${f.target} (${f.error})`).join(", ")}`;
+        if (res.ok) sendInput.value = "";
+        return;
+      }
+      const t = targetInput.value.trim();
+      if (!t) return;
       const res = await postJson("/api/agents/input", { target: t, text: txt, machine: machineInput.value.trim() || "local", keys: keysChk.checked });
       statusEl.textContent = res.ok ? `Sent to ${t}.` : `Error: ${res.error}`;
       if (res.ok) sendInput.value = "";
-    } }, "Send"));
-  return h("div", { class: "card" },
+    } }, selectedAgents.size ? `Send to ${selectedAgents.size}` : "Send"));
+  return h("div", { class: "card", style: "margin-bottom:12px" },
     h("div", { class: "links", style: "justify-content:space-between;align-items:center" },
-      h("h3", { style: "margin:0" }, "Running herdr agents (live)", h("span", { class: "chip" }, `${list.length} active`)),
+      h("h3", { style: "margin:0" }, "Running herdr agents (live)", h("span", { class: "chip" }, `${list.length} active`),
+        h("span", { class: "meta", style: "margin-left:8px;font-weight:400" }, "click rows to select/unselect for multi-agent send")),
       h("button", { class: "btn-sm", onclick: refreshAgentsPanel }, "Query live")),
     list.length ? h("div", { class: "table-wrap" }, h("table", {},
-      h("tr", {}, ...["Machine", "Name", "Agent", "Status", "Dir", "Title", "Actions"].map(t => h("th", {}, t))),
-      list.map(a => h("tr", {},
-        h("td", {}, a.machine),
-        h("td", {}, h("code", {}, a.name || a.pane_id || "")),
-        h("td", {}, a.agent || ""),
-        h("td", {}, a.status || ""),
-        h("td", { class: "wrap" }, a.cwd || ""),
-        h("td", { class: "wrap" }, a.title || ""),
-        h("td", {},
-          h("button", { class: "btn-sm", onclick: async () => {
-            const target = a.name || a.pane_id;
-            const res = await postJson("/api/agents/read", { target, machine: a.machine, lines: 120 });
-            selectedLog = { name: target, machine: a.machine, text: res.ok ? res.text : (res.error || "failed") };
+      h("tr", {}, ...["", "Machine", "Name", "Agent", "Status", "Dir", "Title", "Actions"].map(t => h("th", {}, t))),
+      list.map(a => {
+        const target = a.name || a.pane_id || "";
+        const key = `${a.machine}\0${target}`;
+        const isSel = selectedAgents.has(key);
+        return h("tr", {
+          class: "agent-row" + (isSel ? " selected" : ""),
+          onclick: ev => {
+            if (ev.target.closest("button")) return;
+            if (selectedAgents.has(key)) selectedAgents.delete(key);
+            else selectedAgents.set(key, { machine: a.machine, target });
             renderAgents(agentsBundle);
-          } }, "Log"), " ",
-          h("button", { class: "btn-sm", onclick: async () => {
-            const target = a.name || a.pane_id;
-            const res = await postJson("/api/agents/stop", { target, machine: a.machine, kill: false, workspace_id: a.workspace_id });
-            statusEl.textContent = res.ok ? `Stopped ${target}.` : `Error: ${res.error}`;
-            await refreshAgentsPanel();
-          } }, "Stop"), " ",
-          h("button", { class: "btn-sm danger", onclick: async () => {
-            const target = a.name || a.pane_id;
-            const res = await postJson("/api/agents/stop", { target, machine: a.machine, kill: true, workspace_id: a.workspace_id });
-            statusEl.textContent = res.ok ? `Killed ${target}.` : `Error: ${res.error}`;
-            await refreshAgentsPanel();
-          } }, "Kill"))))))
+          },
+        },
+          h("td", {}, isSel ? "✓" : ""),
+          h("td", {}, a.machine),
+          h("td", {}, h("code", {}, target)),
+          h("td", {}, a.agent || ""),
+          h("td", {}, a.status || ""),
+          h("td", { class: "wrap" }, a.cwd || ""),
+          h("td", { class: "wrap" }, a.title || ""),
+          h("td", {},
+            h("button", { class: "btn-sm", onclick: async () => {
+              const res = await postJson("/api/agents/read", { target, machine: a.machine, lines: 120 });
+              selectedLog = { name: target, machine: a.machine, text: res.ok ? res.text : (res.error || "failed") };
+              renderAgents(agentsBundle);
+            } }, "Log"), " ",
+            h("button", { class: "btn-sm", onclick: async () => {
+              const res = await postJson("/api/agents/stop", { target, machine: a.machine, kill: false, workspace_id: a.workspace_id });
+              statusEl.textContent = res.ok ? `Stopped ${target}.` : `Error: ${res.error}`;
+              await refreshAgentsPanel();
+            } }, "Stop"), " ",
+            h("button", { class: "btn-sm danger", onclick: async () => {
+              const res = await postJson("/api/agents/stop", { target, machine: a.machine, kill: true, workspace_id: a.workspace_id });
+              statusEl.textContent = res.ok ? `Killed ${target}.` : `Error: ${res.error}`;
+              await refreshAgentsPanel();
+            } }, "Kill")));
+      })))
       : h("p", { class: "meta" }, "No live running herdr agents reported."),
     errs.length ? h("div", { class: "err" }, errs.join(" · ")) : null,
-    sendRow, logWrap, statusEl);
+    selBar, sendRow, logWrap, statusEl);
 }
 function renderLaunchCard() {
   const opts = (agentsBundle && agentsBundle.options) || { machines: ["local"], agents: [], repos: [], accounts: [] };
@@ -421,7 +456,7 @@ function renderSchedulesCard() {
   const everyIn = h("input", { type: "number", min: "1", placeholder: "Interval (min), e.g. 60" });
   const cronIn = h("input", { placeholder: "Or cron: 0 9 * * 1-5" });
   const promptIn = h("input", { placeholder: "Prompt / issue instructions" });
-  return h("div", { class: "card", style: "margin-top:12px" },
+  return h("div", { class: "card" },
     h("h3", {}, "Scheduled runs", h("span", { class: "chip" }, `${list.length}`)),
     list.length ? h("div", { class: "table-wrap" }, h("table", {},
       h("tr", {}, ...["Name", "Cadence", "Target", "State", "Next run", "Last run", "Actions"].map(t => h("th", {}, t))),
@@ -477,8 +512,8 @@ function renderAgents(data) {
   const sec = $("#tab-agents");
   fill(sec,
     h("p", { class: "meta" }, "Live ", h("code", {}, "herdr"), " agents across local and SSH machines, interactive launching with ", h("code", {}, "workspace/project-location.json"), " checkouts, and recurring scheduled runs."),
-    h("div", { class: "grid" }, renderLiveAgentsCard(), renderLaunchCard()),
-    renderSchedulesCard());
+    renderLiveAgentsCard(),
+    h("div", { class: "grid" }, renderLaunchCard(), renderSchedulesCard()));
 }
 function renderMachines(data) {
   const sec = $("#tab-machines");

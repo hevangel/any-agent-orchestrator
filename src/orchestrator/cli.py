@@ -89,11 +89,26 @@ def cmd_agents(args):
             print(res["error"] or "read failed", file=sys.stderr)
         return 0 if res["ok"] else 1
     if args.op == "send":
-        res = fleet.send_agent_input(args.target, args.text, machine=args.machine, keys=args.keys)
+        raw_targets = [t.strip() for t in args.target.split(",") if t.strip()] + list(args.also or [])
+        if len(raw_targets) == 1 and ":" not in raw_targets[0]:
+            res = fleet.send_agent_input(raw_targets[0], args.text, machine=args.machine, keys=args.keys)
+            if args.json:
+                print(json.dumps(res, indent=2))
+            elif not res["ok"]:
+                print(res["error"] or "send failed", file=sys.stderr)
+            return 0 if res["ok"] else 1
+        targets = [
+            ({"machine": t.partition(":")[0], "target": t.partition(":")[2]} if ":" in t
+             else {"machine": args.machine, "target": t})
+            for t in raw_targets
+        ]
+        res = fleet.send_agents_input(targets, args.text, keys=args.keys)
         if args.json:
             print(json.dumps(res, indent=2))
-        elif not res["ok"]:
-            print(res["error"] or "send failed", file=sys.stderr)
+        else:
+            for r in res["results"]:
+                if not r["ok"]:
+                    print(f"! {r['machine']}:{r['target']}: {r['error']}", file=sys.stderr)
         return 0 if res["ok"] else 1
     if args.op == "stop":
         res = fleet.stop_agent(args.target, machine=args.machine, kill=args.kill, workspace_id=args.workspace)
@@ -1447,9 +1462,10 @@ def main(argv=None):
     o.add_argument("--machine", help="machine label (default: local)")
     o.add_argument("--lines", type=int, default=120)
     o.add_argument("--source", default="recent-unwrapped")
-    o = ops.add_parser("send", help="send a prompt or keystrokes to a running agent", parents=[json_flag])
-    o.add_argument("target", help="agent name or pane id")
+    o = ops.add_parser("send", help="send a prompt or keystrokes to one or more running agents", parents=[json_flag])
+    o.add_argument("target", help="agent name/pane id (or comma-separated list, optionally machine:target)")
     o.add_argument("text", help="prompt text or space-separated keys when --keys is set")
+    o.add_argument("--also", action="append", help="additional target (name or machine:name), repeatable")
     o.add_argument("--machine", help="machine label (default: local)")
     o.add_argument("--keys", action="store_true", help="send as key names instead of prompt text")
     o = ops.add_parser("stop", help="stop or kill a running agent", parents=[json_flag])

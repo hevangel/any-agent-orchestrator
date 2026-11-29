@@ -165,6 +165,12 @@ class Handler(SimpleHTTPRequestHandler):
                     source=body.get("source") or "recent-unwrapped",
                 ))
             if url.path == "/api/agents/input":
+                if isinstance(body.get("targets"), list):
+                    return self._json(fleet.send_agents_input(
+                        body["targets"],
+                        body.get("text") or "",
+                        keys=bool(body.get("keys")),
+                    ))
                 return self._json(fleet.send_agent_input(
                     body.get("target") or "",
                     body.get("text") or "",
