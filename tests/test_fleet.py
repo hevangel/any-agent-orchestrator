@@ -138,8 +138,10 @@ def test_cli_agents_and_schedules_and_tui_machines(tmp_path, monkeypatch, capsys
     listed = json.loads(capsys.readouterr().out)["schedules"]
     assert listed[0]["enabled"] is False
 
-    renderables = tui.render_machines_renderables({"missing": True}, live_agents=fleet.list_agents(), schedules=listed)
-    assert len(renderables) >= 4
+    agents_renderables = tui.render_agents_renderables(live_agents=fleet.list_agents(), schedules=listed)
+    assert len(agents_renderables) == 3
+    machines_renderables = tui.render_machines_renderables({"missing": True})
+    assert len(machines_renderables) == 1
 
 
 def test_server_collector_and_schedule_intervals():

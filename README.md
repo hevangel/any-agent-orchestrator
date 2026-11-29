@@ -19,10 +19,10 @@ Run the dashboard as a **web GUI**, a **terminal TUI**, or **CLI commands**:
 ```bash
 uv sync
 uv run aao serve                                   # web GUI at http://127.0.0.1:8765/ + background collectors
-uv run aao tui [--tab projects|machines|quotas|usage|free|prices] [--no-refresh]   # terminal TUI
+uv run aao tui [--tab projects|agents|machines|quotas|usage|free|prices] [--no-refresh]   # terminal TUI
 ```
 
-In TUI mode, press `1`–`6` to switch tabs, `l` to launch a new agent into `herdr`, `a` to inspect/control running agents, `s` to manage scheduled runs, `r` to refresh, `d` to cycle the usage range (`7d` / `30d` / `90d`), `t` to toggle dark/light theme, and `q` to quit.
+In TUI mode, press `1`–`7` to switch tabs, `l` to launch a new agent into `herdr`, `a` to inspect/control running agents, `s` to manage scheduled runs, `r` to refresh, `d` to cycle the usage range (`7d` / `30d` / `90d`), `t` to toggle dark/light theme, and `q` to quit.
 
 From the CLI directly:
 
