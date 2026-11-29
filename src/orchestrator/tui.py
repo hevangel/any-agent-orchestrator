@@ -11,10 +11,11 @@ from rich.table import Table
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import VerticalScroll
-from textual.widgets import Footer, Header, Static, TabbedContent, TabPane
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.screen import ModalScreen
+from textual.widgets import Button, Footer, Header, Input, Label, Select, Static, TabbedContent, TabPane
 
-from orchestrator import server
+from orchestrator import fleet, server
 from orchestrator.collect import COLLECTORS
 from orchestrator.plan_prices import PLANS_FILE
 from orchestrator.state import read_json
@@ -122,8 +123,8 @@ def _status_badge(status):
     return f"[{color}]● {escape(s)}[/]"
 
 
-def load_snapshot_bundle():
-    """Load all 6 dashboard payloads from disk (projects, snapshots, data tables)."""
+def load_snapshot_bundle(include_live=False):
+    """Load all 6 dashboard payloads from disk (and optionally live herdr agents)."""
     prices = read_json(server.API_FILES["prices"])
     if isinstance(prices, dict):
         prices = {**prices, "plans": read_json(PLANS_FILE) or {"missing": True}}
@@ -134,6 +135,8 @@ def load_snapshot_bundle():
         "usage": read_json(server.API_FILES["usage"]) or {"missing": True},
         "free": read_json(server.API_FILES["free-tokens"]) or {"missing": True},
         "prices": prices or {"missing": True},
+        "schedules": fleet.load_schedules(),
+        "live_agents": fleet.list_agents() if include_live else {"agents": [], "errors": {}},
     }
 
 
@@ -233,6 +236,45 @@ def render_machines_text(data) -> Text:
     if data.get("herdr_error"):
         lines.append(f"[red]herdr: {escape(str(data['herdr_error']))}[/]")
     return Text.from_markup("\n".join(lines))
+
+
+def render_machines_renderables(data, live_agents=None, schedules=None):
+    out = []
+    live = live_agents or {}
+    live_list = live.get("agents") or []
+    live_tbl = Table(title=f"Running herdr agents (live · {len(live_list)} active)  [l: launch, a: control]", expand=True, border_style="dim")
+    for col in ("Machine", "Name", "Agent", "Status", "Dir", "Title"):
+        live_tbl.add_column(col)
+    for a in live_list:
+        live_tbl.add_row(
+            str(a.get("machine") or ""), str(a.get("name") or a.get("pane_id") or ""),
+            str(a.get("agent") or ""), str(a.get("status") or ""),
+            str(a.get("cwd") or ""), str(a.get("title") or ""),
+        )
+    if not live_list:
+        live_tbl.add_row("—", "no live agents", "", "", "", "")
+    out.append(live_tbl)
+    if live.get("errors"):
+        out.append(Text.from_markup("[red]Live query errors:[/] " + "; ".join(f"{escape(k)}: {escape(str(v))}" for k, v in live["errors"].items())))
+
+    sched_list = schedules or []
+    sched_tbl = Table(title=f"Scheduled runs ({len(sched_list)})  [s: manage schedules]", expand=True, border_style="dim")
+    for col in ("ID", "Name", "Cadence", "Target", "State", "Next run", "Last"):
+        sched_tbl.add_column(col)
+    for s in sched_list:
+        sp = s.get("spec") or {}
+        cadence = f"cron {s['cron']}" if s.get("cron") else f"every {s.get('interval_minutes')}m"
+        sched_tbl.add_row(
+            str(s.get("id") or ""), str(s.get("name") or ""), cadence,
+            f"{sp.get('machine', 'local')}/{sp.get('agent')}",
+            "active" if s.get("enabled") else "paused",
+            str(s.get("next_run_at") or "—")[:16].replace("T", " "),
+            str(s.get("last_status") or "never"),
+        )
+    if not sched_list:
+        sched_tbl.add_row("—", "no scheduled runs", "", "", "", "", "")
+    out.extend([Text(""), sched_tbl, Text(""), render_machines_text(data)])
+    return out
 
 
 def render_quotas_renderables(data):
@@ -408,6 +450,173 @@ def render_prices_renderables(data):
     return out
 
 
+class _ModalBase(ModalScreen):
+    CSS = """
+    _ModalBase { align: center middle; }
+    .modal-box { width: 84; max-height: 90%; background: $surface; border: tall $primary; padding: 1 2; }
+    .modal-row { height: auto; margin-top: 1; }
+    .modal-log { height: 12; border: solid $panel; padding: 0 1; overflow-y: auto; }
+    """
+    BINDINGS = [Binding("escape", "dismiss(None)", "Close")]
+
+
+class LaunchModal(_ModalBase):
+    def __init__(self, options):
+        super().__init__()
+        self.options = options
+
+    def compose(self) -> ComposeResult:
+        ms = [(m, m) for m in (self.options.get("machines") or ["local"])]
+        ags = [(f"{a['id']} ({a['name']})", a["id"]) for a in (self.options.get("agents") or [])]
+        rps = [("(custom / none)", ""), *[(f"{r['repo']} [{r['project_id']}]", r["repo"]) for r in (self.options.get("repos") or [])]]
+        accts = [("(default)", ""), ("auto (best quota)", "auto"), *[(f"{a['id']} ({a['agent']})", a["id"]) for a in (self.options.get("accounts") or [])]]
+        with VerticalScroll(classes="modal-box"):
+            yield Label("[bold]Launch new agent into herdr[/]")
+            yield Select(ms, value="local", id="l-machine")
+            yield Select(ags, value=ags[0][1] if ags else Select.BLANK, id="l-agent")
+            yield Select(rps, value="", id="l-repo")
+            yield Input(placeholder="Checkout cwd (optional, auto from repo)", id="l-cwd")
+            yield Input(placeholder="Worktree branch (optional)", id="l-branch")
+            yield Select(accts, value="", id="l-account")
+            yield Input(placeholder="Issue (optional, e.g. #12)", id="l-issue")
+            yield Input(placeholder="Initial prompt (optional)", id="l-prompt")
+            yield Static("", id="l-msg")
+            with Horizontal(classes="modal-row"):
+                yield Button("Launch", variant="primary", id="l-go")
+                yield Button("Close", id="l-close")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "l-close":
+            self.dismiss(False)
+            return
+        if event.button.id == "l-go":
+            try:
+                res = fleet.launch_agent(
+                    agent=self.query_one("#l-agent", Select).value,
+                    machine=self.query_one("#l-machine", Select).value or "local",
+                    repo=self.query_one("#l-repo", Select).value or None,
+                    cwd=self.query_one("#l-cwd", Input).value.strip() or None,
+                    worktree_branch=self.query_one("#l-branch", Input).value.strip() or None,
+                    account=self.query_one("#l-account", Select).value or None,
+                    issue=self.query_one("#l-issue", Input).value.strip() or None,
+                    prompt=self.query_one("#l-prompt", Input).value.strip() or None,
+                )
+                self.query_one("#l-msg", Static).update(f"Launched {res['agent_name']} on {res['machine']}")
+            except Exception as exc:
+                self.query_one("#l-msg", Static).update(f"Error: {exc}")
+
+
+class AgentControlModal(_ModalBase):
+    def __init__(self, live_agents):
+        super().__init__()
+        self.live_agents = live_agents or []
+
+    def compose(self) -> ComposeResult:
+        choices = [(f"{a.get('machine')}: {a.get('name') or a.get('pane_id')} [{a.get('status')}]",
+                    f"{a.get('machine')}\0{a.get('name') or a.get('pane_id')}\0{a.get('workspace_id') or ''}")
+                   for a in self.live_agents]
+        with VerticalScroll(classes="modal-box"):
+            yield Label("[bold]Control running herdr agent[/]")
+            yield Select(choices or [("No running agents", "")], value=choices[0][1] if choices else "", id="c-target")
+            yield Input(placeholder="Prompt or keys to send", id="c-input")
+            yield Static("", id="c-log", classes="modal-log")
+            yield Static("", id="c-msg")
+            with Horizontal(classes="modal-row"):
+                yield Button("Read log", id="c-read")
+                yield Button("Send prompt", variant="primary", id="c-send")
+                yield Button("Stop", id="c-stop")
+                yield Button("Kill", variant="error", id="c-kill")
+                yield Button("Close", id="c-close")
+
+    def _selected(self):
+        val = self.query_one("#c-target", Select).value
+        if not val:
+            return None, None, None
+        m, t, ws = val.split("\0", 2)
+        return m, t, ws or None
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        bid = event.button.id
+        if bid == "c-close":
+            self.dismiss(True)
+            return
+        m, t, ws = self._selected()
+        if not t:
+            self.query_one("#c-msg", Static).update("No running agent selected.")
+            return
+        if bid == "c-read":
+            res = fleet.read_agent_log(t, machine=m, lines=80)
+            self.query_one("#c-log", Static).update(res["text"] if res["ok"] else (res["error"] or "read failed"))
+        elif bid == "c-send":
+            txt = self.query_one("#c-input", Input).value
+            res = fleet.send_agent_input(t, txt, machine=m)
+            self.query_one("#c-msg", Static).update("Sent." if res["ok"] else (res["error"] or "send failed"))
+        elif bid in ("c-stop", "c-kill"):
+            res = fleet.stop_agent(t, machine=m, kill=(bid == "c-kill"), workspace_id=ws)
+            self.query_one("#c-msg", Static).update("Stopped." if res["ok"] else (res["error"] or "stop failed"))
+
+
+class ScheduleModal(_ModalBase):
+    def __init__(self, options):
+        super().__init__()
+        self.options = options
+
+    def compose(self) -> ComposeResult:
+        ms = [(m, m) for m in (self.options.get("machines") or ["local"])]
+        ags = [(a["id"], a["id"]) for a in (self.options.get("agents") or [])]
+        rps = [("(none)", ""), *[(r["repo"], r["repo"]) for r in (self.options.get("repos") or [])]]
+        with VerticalScroll(classes="modal-box"):
+            yield Label("[bold]Scheduled runs[/]")
+            yield Input(placeholder="Schedule name", id="s-name")
+            yield Select(ms, value="local", id="s-machine")
+            yield Select(ags, value=ags[0][1] if ags else Select.BLANK, id="s-agent")
+            yield Select(rps, value="", id="s-repo")
+            yield Input(placeholder="Interval minutes (e.g. 60)", id="s-every")
+            yield Input(placeholder="Or 5-field UTC cron (e.g. 0 9 * * 1-5)", id="s-cron")
+            yield Input(placeholder="Prompt", id="s-prompt")
+            yield Input(placeholder="Existing schedule ID for pause/resume/run/delete", id="s-id")
+            yield Static("", id="s-msg")
+            with Horizontal(classes="modal-row"):
+                yield Button("Add", variant="primary", id="s-add")
+                yield Button("Run now", id="s-run")
+                yield Button("Pause", id="s-pause")
+                yield Button("Resume", id="s-resume")
+                yield Button("Delete", variant="error", id="s-del")
+                yield Button("Close", id="s-close")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        bid = event.button.id
+        if bid == "s-close":
+            self.dismiss(True)
+            return
+        msg = self.query_one("#s-msg", Static)
+        sid = self.query_one("#s-id", Input).value.strip()
+        try:
+            if bid == "s-add":
+                every = self.query_one("#s-every", Input).value.strip()
+                e = fleet.create_schedule(
+                    name=self.query_one("#s-name", Input).value.strip(),
+                    agent=self.query_one("#s-agent", Select).value,
+                    machine=self.query_one("#s-machine", Select).value or "local",
+                    repo=self.query_one("#s-repo", Select).value or None,
+                    interval_minutes=int(every) if every else None,
+                    cron=self.query_one("#s-cron", Input).value.strip() or None,
+                    prompt=self.query_one("#s-prompt", Input).value.strip() or None,
+                )
+                msg.update(f"Created {e['id']}")
+            elif bid == "s-run":
+                res = fleet.run_schedule_now(sid)
+                msg.update("Ran." if res["ok"] else res["error"])
+            elif bid in ("s-pause", "s-resume"):
+                fleet.set_schedule_enabled(sid, bid == "s-resume")
+                msg.update(f"{sid} updated.")
+            elif bid == "s-del":
+                fleet.delete_schedule(sid)
+                msg.update(f"Deleted {sid}.")
+        except Exception as exc:
+            msg.update(f"Error: {exc}")
+
+
 class DashboardTUI(App):
     """Terminal UI for the any-agent-orchestrator dashboard."""
 
@@ -423,6 +632,9 @@ class DashboardTUI(App):
         Binding("4", "tab('usage')", "Tokens"),
         Binding("5", "tab('free')", "Free"),
         Binding("6", "tab('prices')", "Price"),
+        Binding("l", "launch_modal", "Launch"),
+        Binding("a", "agent_control_modal", "Agents"),
+        Binding("s", "schedule_modal", "Schedules"),
         Binding("d", "cycle_range", "Range 7/30/90d"),
         Binding("r", "refresh_now", "Refresh"),
         Binding("t", "toggle_dark", "Theme"),
@@ -457,6 +669,7 @@ class DashboardTUI(App):
 
     def _collector_loop(self) -> None:
         due = {name: 0.0 for name in server.INTERVALS}
+        next_sched = 0.0
         while not self._stop_event.is_set():
             now = time.time()
             for name, interval in server.INTERVALS.items():
@@ -465,19 +678,26 @@ class DashboardTUI(App):
                     server.run_collector(name)
                     if not self._stop_event.is_set():
                         self.call_from_thread(self.reload_views)
+            if now >= next_sched:
+                next_sched = now + 30.0
+                try:
+                    fleet.tick_schedules()
+                except Exception:
+                    pass
             self._stop_event.wait(5.0)
 
-    def reload_views(self) -> None:
-        bundle = load_snapshot_bundle()
+    def reload_views(self, include_live=True) -> None:
+        bundle = load_snapshot_bundle(include_live=include_live)
         self.query_one("#view-projects", Static).update(render_projects_text(bundle["projects"]))
-        self.query_one("#view-machines", Static).update(render_machines_text(bundle["machines"]))
+        self._update_group("#view-machines", render_machines_renderables(
+            bundle["machines"], bundle.get("live_agents"), bundle.get("schedules")))
         self._update_group("#view-quotas", render_quotas_renderables(bundle["quotas"]))
         self._update_group("#view-usage", render_usage_renderables(bundle["usage"], self.range_days))
         self._update_group("#view-free", render_free_renderables(bundle["free"]))
         self._update_group("#view-prices", render_prices_renderables(bundle["prices"]))
         mode = "auto-collect on" if self.refresh_enabled else "snapshots only"
         self.query_one("#status-bar", Static).update(
-            f"Updated {datetime.now().strftime('%H:%M:%S')} · {mode} · keys: 1-6 tabs, r refresh, d range ({self.range_days}d), t theme, q quit"
+            f"Updated {datetime.now().strftime('%H:%M:%S')} · {mode} · keys: 1-6 tabs, l launch, a agents, s schedules, r refresh, d range ({self.range_days}d), t theme, q quit"
         )
 
     def _update_group(self, selector, renderables) -> None:
@@ -487,12 +707,21 @@ class DashboardTUI(App):
     def action_tab(self, tab_id: str) -> None:
         self.query_one("#tabs", TabbedContent).active = tab_id
 
+    def action_launch_modal(self) -> None:
+        self.push_screen(LaunchModal(fleet.launch_options()), lambda _: self.reload_views())
+
+    def action_agent_control_modal(self) -> None:
+        self.push_screen(AgentControlModal(fleet.list_agents().get("agents")), lambda _: self.reload_views())
+
+    def action_schedule_modal(self) -> None:
+        self.push_screen(ScheduleModal(fleet.launch_options()), lambda _: self.reload_views())
+
     def action_cycle_range(self) -> None:
         self.range_days = {7: 30, 30: 90, 90: 7}[self.range_days]
-        self.reload_views()
+        self.reload_views(include_live=False)
 
     def action_refresh_now(self) -> None:
-        self.reload_views()
+        self.reload_views(include_live=True)
         if self.refresh_enabled:
             self.query_one("#status-bar", Static).update("Refreshing collectors in background…")
             for name in COLLECTORS:

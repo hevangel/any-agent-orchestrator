@@ -66,6 +66,124 @@ def cmd_tui(args):
     run_tui(tab=args.tab, refresh=not args.no_refresh)
 
 
+def cmd_agents(args):
+    from orchestrator import fleet
+
+    if args.op == "list":
+        res = fleet.list_agents(machine=args.machine)
+        if args.json:
+            print(json.dumps(res, indent=2))
+            return 0
+        for a in res["agents"]:
+            print(f"{a['machine']:12} {a['name'] or a['pane_id'] or '-':20} {a['agent'] or '-':12} {a['status']:10} {a['cwd'] or ''}")
+        for m, err in res["errors"].items():
+            print(f"! {m}: {err}", file=sys.stderr)
+        return 0
+    if args.op == "read":
+        res = fleet.read_agent_log(args.target, machine=args.machine, lines=args.lines, source=args.source)
+        if args.json:
+            print(json.dumps(res, indent=2))
+        elif res["ok"]:
+            print(res["text"])
+        else:
+            print(res["error"] or "read failed", file=sys.stderr)
+        return 0 if res["ok"] else 1
+    if args.op == "send":
+        res = fleet.send_agent_input(args.target, args.text, machine=args.machine, keys=args.keys)
+        if args.json:
+            print(json.dumps(res, indent=2))
+        elif not res["ok"]:
+            print(res["error"] or "send failed", file=sys.stderr)
+        return 0 if res["ok"] else 1
+    if args.op == "stop":
+        res = fleet.stop_agent(args.target, machine=args.machine, kill=args.kill, workspace_id=args.workspace)
+        if args.json:
+            print(json.dumps(res, indent=2))
+        elif not res["ok"]:
+            print(res["error"] or "stop failed", file=sys.stderr)
+        return 0 if res["ok"] else 1
+    if args.op == "launch":
+        try:
+            res = fleet.launch_agent(
+                agent=args.agent, machine=args.machine, cwd=args.cwd, repo=args.repo,
+                worktree_branch=args.branch, account=args.account, prompt=args.prompt,
+                issue=args.issue, permission=args.permission, model=args.model, name=args.name,
+            )
+        except (ValueError, RuntimeError) as exc:
+            if args.json:
+                print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
+            else:
+                print(str(exc), file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"launched {res['agent_name']} on {res['machine']} ({res['cwd'] or 'default dir'})")
+        return 0
+    return 1
+
+
+def cmd_schedules(args):
+    from orchestrator import fleet
+
+    if args.op == "list":
+        rows = fleet.load_schedules()
+        if args.json:
+            print(json.dumps({"schedules": rows}, indent=2))
+            return 0
+        for s in rows:
+            sp = s.get("spec") or {}
+            cadence = f"cron {s['cron']}" if s.get("cron") else f"every {s.get('interval_minutes')}m"
+            state = "active" if s.get("enabled") else "paused"
+            print(f"{s['id']}  {state:6}  {cadence:18}  {sp.get('machine', 'local')}/{sp.get('agent')}  next={s.get('next_run_at') or '-'}  {s['name']}")
+        return 0
+    if args.op == "add":
+        try:
+            entry = fleet.create_schedule(
+                name=args.name, agent=args.agent, machine=args.machine,
+                interval_minutes=args.every, cron=args.cron, cwd=args.cwd, repo=args.repo,
+                worktree_branch=args.branch, account=args.account, prompt=args.prompt,
+                issue=args.issue, permission=args.permission, model=args.model,
+            )
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps({"ok": True, "schedule": entry}, indent=2))
+        else:
+            print(f"created {entry['id']} ({entry['name']}) next={entry['next_run_at']}")
+        return 0
+    if args.op in ("pause", "resume"):
+        try:
+            entry = fleet.set_schedule_enabled(args.id, enabled=(args.op == "resume"))
+        except KeyError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        print(json.dumps({"ok": True, "schedule": entry}, indent=2) if args.json else f"{entry['id']}: {'active' if entry['enabled'] else 'paused'}")
+        return 0
+    if args.op == "run":
+        try:
+            res = fleet.run_schedule_now(args.id)
+        except KeyError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        print(json.dumps(res, indent=2) if args.json else ("launched" if res["ok"] else res["error"]))
+        return 0 if res["ok"] else 1
+    if args.op == "delete":
+        try:
+            fleet.delete_schedule(args.id)
+        except KeyError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        print(json.dumps({"ok": True}) if args.json else f"deleted {args.id}")
+        return 0
+    if args.op == "tick":
+        ran = fleet.tick_schedules()
+        print(json.dumps({"ran": ran}, indent=2) if args.json else f"ran {len(ran)} schedule(s)")
+        return 0
+    return 1
+
+
 def _plan_prices(args):
     """`aao prices plans update|validate|list`: subscription plan prices in data/plan_prices.json."""
     from orchestrator import plan_prices, plan_update
@@ -1316,6 +1434,66 @@ def main(argv=None):
     p = sub.add_parser("free-tokens", help="free token list tools")
     p.add_argument("action", choices=["validate"])
     p.set_defaults(func=cmd_free_tokens)
+
+    json_flag = argparse.ArgumentParser(add_help=False)
+    json_flag.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("agents", help="list, read, control, and launch running herdr agents", parents=[json_flag])
+    ops = p.add_subparsers(dest="op", required=True)
+    o = ops.add_parser("list", help="list live running herdr agents across local and SSH machines", parents=[json_flag])
+    o.add_argument("--machine", help="filter to one machine (local or SSH label)")
+    o = ops.add_parser("read", help="tail output from a running agent", parents=[json_flag])
+    o.add_argument("target", help="agent name or pane id")
+    o.add_argument("--machine", help="machine label (default: local)")
+    o.add_argument("--lines", type=int, default=120)
+    o.add_argument("--source", default="recent-unwrapped")
+    o = ops.add_parser("send", help="send a prompt or keystrokes to a running agent", parents=[json_flag])
+    o.add_argument("target", help="agent name or pane id")
+    o.add_argument("text", help="prompt text or space-separated keys when --keys is set")
+    o.add_argument("--machine", help="machine label (default: local)")
+    o.add_argument("--keys", action="store_true", help="send as key names instead of prompt text")
+    o = ops.add_parser("stop", help="stop or kill a running agent", parents=[json_flag])
+    o.add_argument("target", help="agent name or pane id")
+    o.add_argument("--machine", help="machine label (default: local)")
+    o.add_argument("--kill", action="store_true", help="force kill and close workspace if provided")
+    o.add_argument("--workspace", help="workspace id to close")
+    o = ops.add_parser("launch", help="launch a new coding agent into herdr", parents=[json_flag])
+    o.add_argument("--agent", required=True, help="agent id with herdr_kind in agents.json")
+    o.add_argument("--machine", default="local", help="target machine (local or SSH label)")
+    o.add_argument("--repo", help="owner/name to resolve checkout path from workspace/project-location.json")
+    o.add_argument("--cwd", help="explicit working directory override")
+    o.add_argument("--branch", help="optional git worktree branch to create")
+    o.add_argument("--account", help="account id or 'auto'")
+    o.add_argument("--issue", help="optional GitHub issue reference")
+    o.add_argument("--prompt", help="initial prompt to send once idle")
+    o.add_argument("--permission", choices=["auto", "yolo"])
+    o.add_argument("--model")
+    o.add_argument("--name", help="custom herdr agent/workspace label")
+    p.set_defaults(func=cmd_agents)
+
+    p = sub.add_parser("schedules", help="manage recurring and timed agent runs", parents=[json_flag])
+    ops = p.add_subparsers(dest="op", required=True)
+    ops.add_parser("list", help="list scheduled runs", parents=[json_flag])
+    o = ops.add_parser("add", help="create a scheduled agent run", parents=[json_flag])
+    o.add_argument("--name", required=True)
+    o.add_argument("--agent", required=True)
+    o.add_argument("--machine", default="local")
+    o.add_argument("--every", type=int, help="interval in minutes")
+    o.add_argument("--cron", help="5-field UTC cron expression")
+    o.add_argument("--repo")
+    o.add_argument("--cwd")
+    o.add_argument("--branch")
+    o.add_argument("--account")
+    o.add_argument("--issue")
+    o.add_argument("--prompt")
+    o.add_argument("--permission", choices=["auto", "yolo"])
+    o.add_argument("--model")
+    ops.add_parser("pause", help="pause a schedule", parents=[json_flag]).add_argument("id")
+    ops.add_parser("resume", help="resume a paused schedule", parents=[json_flag]).add_argument("id")
+    ops.add_parser("run", help="run a schedule immediately", parents=[json_flag]).add_argument("id")
+    ops.add_parser("delete", help="delete a schedule", parents=[json_flag]).add_argument("id")
+    ops.add_parser("tick", help="run any due schedules now", parents=[json_flag])
+    p.set_defaults(func=cmd_schedules)
 
     args = parser.parse_args(argv)
     # Windows consoles default to a legacy code page; page text has "·", "—", emoji

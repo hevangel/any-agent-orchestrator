@@ -22,12 +22,14 @@ uv run aao serve                                   # web GUI at http://127.0.0.1
 uv run aao tui [--tab projects|machines|quotas|usage|free|prices] [--no-refresh]   # terminal TUI
 ```
 
-In TUI mode, press `1`–`6` to switch tabs, `r` to refresh, `d` to cycle the usage range (`7d` / `30d` / `90d`), `t` to toggle dark/light theme, and `q` to quit.
+In TUI mode, press `1`–`6` to switch tabs, `l` to launch a new agent into `herdr`, `a` to inspect/control running agents, `s` to manage scheduled runs, `r` to refresh, `d` to cycle the usage range (`7d` / `30d` / `90d`), `t` to toggle dark/light theme, and `q` to quit.
 
 From the CLI directly:
 
 ```bash
 uv run aao collect [machines|quotas|usage] [--json]   # run collectors and print summary or JSON
+uv run aao agents list|read|send|stop|launch          # live herdr agent control & launching
+uv run aao schedules list|add|pause|resume|run|delete # recurring & cron-based agent runs
 uv run aao projects list|validate|status <id>         # inspect managed projects and GitHub Project status
 uv run aao prices validate|lookup <model>             # query API prices (also: aao prices plans list)
 uv run aao free-tokens validate                       # validate free-token offers
@@ -159,7 +161,7 @@ The container doesn't include Claude in Chrome or computer use. They need your o
 
 ## Status
 
-Early. The fleet dashboard works today; the plugin that hands out the work is not written yet. The repo also holds the agent catalog, a Docker environment, the coordination protocols and the design specs.
+Early. The fleet dashboard (web GUI, TUI, and CLI), GitHub Project setup, collectors, and web CLIs work today; the orchestration loop that automatically dispatches GitHub issues is not wired up yet. See [spec/roadmap.md](spec/roadmap.md) for the full list of what is implemented and what is planned. The repo also holds the agent catalog, a Docker environment, the coordination protocols and the design specs.
 
 ## Reference projects
 
