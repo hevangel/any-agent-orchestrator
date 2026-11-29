@@ -627,10 +627,14 @@ function nextResets(accounts) {
   const at = w => w.resets_at ? new Date(w.resets_at).getTime() : NaN;
   const future = w => at(w) > now;
   const long = w => (w.seconds ?? 0) >= 604800 || /week|month|billing/i.test(w.name || "");
+  const hideTopBar = (a, w) => a.provider === "copilot" && (w.scope || "").toLowerCase() === "completions";
   const items = accounts.flatMap(a => {
-    const ws = (a.windows || []).filter(future);
+    const allWs = a.windows || [];
+    const shown = allWs.filter(w => !hideTopBar(a, w));
+    if (allWs.length && !shown.length) return [];
+    const ws = shown.filter(future);
     const pick = ws.filter(long).length ? ws.filter(long) : ws.sort((x, y) => at(x) - at(y)).slice(0, 1);
-    return pick.length ? pick.map(w => ({ a, w, t: at(w) })) : [{ a, w: (a.windows || [])[0] || { name: "no windows" }, t: Infinity }];
+    return pick.length ? pick.map(w => ({ a, w, t: at(w) })) : [{ a, w: shown[0] || { name: "no windows" }, t: Infinity }];
   }).sort((x, y) => x.t - y.t);
   if (!items.length) return null;
   const strip = h("div", { class: "next-resets" }, items.map(({ a, w, t }) => {
