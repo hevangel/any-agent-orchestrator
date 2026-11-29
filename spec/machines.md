@@ -50,7 +50,7 @@ Hosted agents run in the provider's VM against a GitHub repo and deliver a diff 
 | --- | --- | --- | --- |
 | Codex cloud | `codex cloud list --json --limit 20`, `codex cloud status <id>` | `codex cloud exec --env <ENV_ID> "<task>"`; `codex cloud diff/apply <id>` | needs a Codex environment configured on chatgpt.com/codex |
 | Copilot coding agent | `gh agent-task list --json ...` | `gh agent-task create -R OWNER/REPO "<task>"` (`--follow` streams logs) | result is a PR; preview CLI |
-| Claude Code cloud | no listing CLI; claude.ai/code via Claude in Chrome | `claude --cloud "<task>"`, attach with `claude --cloud <id>` or `--teleport` | `--environment ccpool_...` runs on a self-hosted environment |
+| Claude Code cloud | `aao code sessions` (`claude.ai/code`), `/tasks` (in-session) | `claude --cloud "<task>"` (new), `claude -p "<msg>" --cloud <id> [--output-format json]` (fire-and-forget follow-up), `claude --teleport [<id>]` (pull local copy) | Pro/Max/Team/Enterprise via `claude auth login`; push branch first; archive/delete/diffs are web-only; `--remote` deprecated; `--remote-control` steers local from web/mobile |
 | Cursor cloud agents | `GET https://api.cursor.com/v0/agents` (Basic auth, `CURSOR_API_KEY`) | `POST /v0/agents` | API shape taken from Cursor's public docs, not yet tested here; `agent worker` lets Cursor's cloud agents run on your own machine instead |
 
 Rules:

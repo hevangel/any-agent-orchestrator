@@ -146,3 +146,14 @@ def test_server_collector_and_schedule_intervals():
     from orchestrator import server
     assert server.INTERVALS == {"machines": 60, "quotas": 900, "usage": 3600}
     assert server.SCHEDULE_TICK_SECONDS == 60.0
+
+
+def test_cloud_provider_order_places_claude_before_cursor(monkeypatch):
+    monkeypatch.setattr(machines, "cloud_codex", lambda: ([], None))
+    monkeypatch.setattr(machines, "cloud_copilot", lambda: ([], None))
+    monkeypatch.setattr(machines, "cloud_cursor", lambda: ([], None))
+    monkeypatch.setitem(machines.CLOUD_PROVIDERS, "codex", ("Codex cloud", machines.cloud_codex, "codex"))
+    monkeypatch.setitem(machines.CLOUD_PROVIDERS, "copilot", ("Copilot coding agent", machines.cloud_copilot, "copilot"))
+    monkeypatch.setitem(machines.CLOUD_PROVIDERS, "cursor", ("Cursor cloud agents", machines.cloud_cursor, "cursor"))
+    ids = [m["provider"] for m in machines.collect_cloud()]
+    assert ids.index("claude") < ids.index("cursor")
