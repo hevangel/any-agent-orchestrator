@@ -40,7 +40,7 @@ This project needs **uv**, **playwright-cli** with **Google Chrome**, and **herd
 - `data/` — committed data: `api_prices.json` (public API prices with effective dates, updated by the `aao prices update` script and a daily GitHub Action), `plan_prices.json` (monthly subscription plan prices, updated by `aao prices plans update` in the same Action) and `free_tokens.json` (updated by the daily data agent, [prompts/daily_data_update.md](prompts/daily_data_update.md)).
 - `state/` — collector snapshots and quota history, gitignored.
 - `workspace/` — optional local checkouts of managed project repositories; gitignored and not part of this repository's source. `workspace/project-location.json` (`aao-project-locations-v1`) is the checkout-local manifest mapping each repository `owner/name` (parent repo or child submodule repo) under `repos` to a `preferred` location ID and `locations` list (start with an empty list when no location is known; `projects` is accepted as a legacy fallback for parent repos). A repo may have multiple `machine`/`path` entries across multiple paths on the same machine, different Herdr/AAO SSH machines, or AI platform cloud VMs. Checkout entries use `{"id":"local","kind":"checkout","machine":"local","path":"workspace\\<repo>"}` (or an absolute local/remote native path); cloud VM or session entries use `kind: "cloud-vm"` or `"cloud-session"` with `machine` (platform/VM label), `path` (when applicable), and optional `provider`, `env_id`, `session_id`, and `url`. Keep active dispatch run/session IDs in `state/dispatch/`; never put credentials in this manifest. Add an entry under `repos` for each new parent or child checkout.
-- `spec/` — design specs; read [design_philosophy.md](spec/design_philosophy.md) and the spec covering your task before changing behavior.
+- `spec/` — design specs; read [design_philosophy.md](spec/design_philosophy.md), [roadmap.md](spec/roadmap.md), and the spec covering your task before changing behavior.
 - `mailbox/` — mailbox protocol (agent and admin procedures), copied verbatim from `hevangel/ai_agents/dropbox/`.
 - `external/` — **read-only reference submodules**: orchestration and web control (orca, mcp-web-llm, browser-harness, MuseBridge), quotas (quota, clanker-usage, llm-runway), token and cost tracking (ccusage, splunk-token-meter, tokenmeter). Never edit them, copy their code wholesale, or bump their pins as cleanup.
 - `temp/`, `.playwright-cli/` — scratch and browser profiles, gitignored.
@@ -102,8 +102,10 @@ uv run aao web close [--all]              # browsers stay open between commands 
 uv run aao projects list|validate|status <id>      # managed projects (projects/*.json)
 uv run aao projects sync <id> [--dry-run]           # rebuild the owned-repo tree from live .gitmodules
 uv run aao projects setup <id> [--dry-run]          # create/complete the GitHub Project: fields, labels, repos, every issue
-uv run aao serve                          # dashboard at http://127.0.0.1:8765/ + background collectors
+uv run aao serve                          # dashboard at http://127.0.0.1:8765/ + background collectors & schedules
 uv run aao tui [--tab projects|machines|quotas|usage|free|prices] [--no-refresh]   # terminal dashboard (Textual TUI)
+uv run aao agents list|read|send|stop|launch   # live herdr agent control & launching across local/SSH machines
+uv run aao schedules list|add|pause|resume|run|delete|tick   # recurring & cron-based agent runs (state/schedules.json)
 uv run aao collect [machines|quotas|usage]   # one collector, summary to stdout (--json for the document)
 uv run aao prices update [--dry-run]      # parse official pricing pages into data/api_prices.json (no LLM)
 uv run aao prices plans update [--dry-run] | list | validate   # subscription plan prices into data/plan_prices.json (no LLM)

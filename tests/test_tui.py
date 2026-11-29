@@ -81,7 +81,7 @@ def test_tui_app_actions_and_compose(monkeypatch):
     app = tui.DashboardTUI(initial_tab="projects", refresh=False)
     assert app.initial_tab == "projects"
     assert app.range_days == 30
-    app.reload_views = lambda: None
+    app.reload_views = lambda **kw: None
     app.action_cycle_range()
     assert app.range_days == 90
     app.action_cycle_range()

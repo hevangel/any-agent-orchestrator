@@ -38,13 +38,22 @@ def run_collector(name):
 
 
 def _scheduler(intervals):
+    from orchestrator import fleet
+
     due = {name: 0.0 for name in intervals}
+    next_sched = 0.0
     while True:
         now = time.time()
         for name, interval in intervals.items():
             if now >= due[name]:
                 due[name] = now + interval
                 threading.Thread(target=run_collector, args=(name,), daemon=True).start()
+        if now >= next_sched:
+            next_sched = now + 30.0
+            try:
+                fleet.tick_schedules()
+            except Exception:
+                pass
         time.sleep(5)
 
 
@@ -81,7 +90,20 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _read_body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0:
+            return {}
+        raw = self.rfile.read(length)
+        try:
+            data = json.loads(raw.decode("utf-8"))
+            return data if isinstance(data, dict) else {}
+        except ValueError:
+            return {}
+
     def do_GET(self):
+        from orchestrator import fleet
+
         url = urlparse(self.path)
         if url.path.startswith("/api/"):
             name = url.path[5:]
@@ -89,6 +111,15 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(_status)
             if name == "projects":
                 return self._json(projects_payload())
+            if name == "agents":
+                machine = (parse_qs(url.query).get("machine") or [None])[0]
+                return self._json({
+                    "live": fleet.list_agents(machine=machine),
+                    "options": fleet.launch_options(),
+                    "schedules": fleet.load_schedules(),
+                })
+            if name == "schedules":
+                return self._json({"schedules": fleet.load_schedules()})
             if name in API_FILES:
                 data = read_json(API_FILES[name])
                 if name == "prices" and data is not None:  # the Price tab shows API and plan prices
@@ -98,6 +129,8 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
+        from orchestrator import fleet
+
         url = urlparse(self.path)
         if url.path == "/api/refresh":
             names = parse_qs(url.query).get("what", list(COLLECTORS))
@@ -105,6 +138,72 @@ class Handler(SimpleHTTPRequestHandler):
                 if name in COLLECTORS:
                     threading.Thread(target=run_collector, args=(name,), daemon=True).start()
             return self._json({"started": names})
+
+        body = self._read_body()
+        try:
+            if url.path == "/api/agents/launch":
+                res = fleet.launch_agent(
+                    agent=body.get("agent"),
+                    machine=body.get("machine") or "local",
+                    cwd=body.get("cwd") or None,
+                    repo=body.get("repo") or None,
+                    worktree_branch=body.get("worktree_branch") or None,
+                    account=body.get("account") or None,
+                    prompt=body.get("prompt") or None,
+                    issue=body.get("issue") or None,
+                    permission=body.get("permission") or None,
+                    model=body.get("model") or None,
+                    name=body.get("name") or None,
+                )
+                return self._json(res)
+            if url.path == "/api/agents/read":
+                return self._json(fleet.read_agent_log(
+                    body.get("target") or "",
+                    machine=body.get("machine") or None,
+                    lines=int(body.get("lines") or 120),
+                    source=body.get("source") or "recent-unwrapped",
+                ))
+            if url.path == "/api/agents/input":
+                return self._json(fleet.send_agent_input(
+                    body.get("target") or "",
+                    body.get("text") or "",
+                    machine=body.get("machine") or None,
+                    keys=bool(body.get("keys")),
+                ))
+            if url.path == "/api/agents/stop":
+                return self._json(fleet.stop_agent(
+                    body.get("target") or "",
+                    machine=body.get("machine") or None,
+                    kill=bool(body.get("kill")),
+                    workspace_id=body.get("workspace_id") or None,
+                ))
+            if url.path == "/api/schedules":
+                entry = fleet.create_schedule(
+                    name=body.get("name") or "",
+                    agent=body.get("agent"),
+                    machine=body.get("machine") or "local",
+                    interval_minutes=body.get("interval_minutes"),
+                    cron=body.get("cron") or None,
+                    cwd=body.get("cwd") or None,
+                    repo=body.get("repo") or None,
+                    worktree_branch=body.get("worktree_branch") or None,
+                    account=body.get("account") or None,
+                    prompt=body.get("prompt") or None,
+                    issue=body.get("issue") or None,
+                    permission=body.get("permission") or None,
+                    model=body.get("model") or None,
+                )
+                return self._json({"ok": True, "schedule": entry})
+            if url.path == "/api/schedules/toggle":
+                entry = fleet.set_schedule_enabled(body.get("id"), bool(body.get("enabled")))
+                return self._json({"ok": True, "schedule": entry})
+            if url.path == "/api/schedules/run":
+                return self._json(fleet.run_schedule_now(body.get("id")))
+            if url.path == "/api/schedules/delete":
+                fleet.delete_schedule(body.get("id"))
+                return self._json({"ok": True})
+        except (ValueError, KeyError, RuntimeError) as exc:
+            return self._json({"ok": False, "error": str(exc)}, 400)
         return self._json({"error": "not found"}, 404)
 
 
