@@ -171,8 +171,8 @@ CLOUD_PROVIDERS = {
     # id: (label, collector or None, how to dispatch)
     "codex": ("Codex cloud", cloud_codex, "codex cloud exec --env <ENV_ID> '<task>'"),
     "copilot": ("Copilot coding agent", cloud_copilot, "gh agent-task create -R OWNER/REPO '<task>'"),
+    "claude": ("Claude Code cloud", None, "claude --cloud '<task>' | claude -p '<msg>' --cloud <id> --output-format json | claude --teleport <id> | list: aao code sessions"),
     "cursor": ("Cursor cloud agents", cloud_cursor, "POST https://api.cursor.com/v0/agents (CURSOR_API_KEY)"),
-    "claude": ("Claude Code cloud", None, "claude --cloud '<task>'  (list/attach: claude.ai/code via Claude in Chrome)"),
 }
 
 
@@ -185,7 +185,7 @@ def collect_cloud(enabled=None):
                  "dispatch": dispatch, "tasks": [], "error": None}
         if collector is None:
             entry["status"] = "untracked"
-            entry["error"] = "no CLI listing; tracked through the web interface"
+            entry["error"] = "no CLI list command (use aao code sessions or claude.ai/code); CLI: claude --cloud, --teleport, /tasks"
         else:
             tasks, error = collector()
             entry["tasks"], entry["error"] = tasks, error
