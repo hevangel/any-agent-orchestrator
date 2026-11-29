@@ -73,6 +73,20 @@ def send_agent_input(target, text, machine=None, keys=False):
     return {"ok": ok, "error": err}
 
 
+def send_agents_input(targets, text, keys=False):
+    """Send prompt text or keystrokes to multiple running herdr agents."""
+    results = []
+    for item in targets or []:
+        if isinstance(item, str):
+            machine, _, target = item.partition(":") if ":" in item else (None, "", item)
+        else:
+            target = item.get("target") or ""
+            machine = item.get("machine")
+        res = send_agent_input(target, text, machine=machine, keys=keys)
+        results.append({"machine": machine or "local", "target": target, **res})
+    return {"ok": bool(results) and all(r["ok"] for r in results), "results": results}
+
+
 def stop_agent(target, machine=None, kill=False, workspace_id=None):
     """Stop or kill a running herdr agent (and optionally close its workspace)."""
     m_arg = _machine_arg(machine)

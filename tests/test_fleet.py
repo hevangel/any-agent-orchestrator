@@ -159,3 +159,23 @@ def test_cloud_provider_order_places_claude_before_cursor(monkeypatch):
     monkeypatch.setitem(machines.CLOUD_PROVIDERS, "cursor", ("Cursor cloud agents", machines.cloud_cursor, "cursor"))
     ids = [m["provider"] for m in machines.collect_cloud()]
     assert ids.index("claude") < ids.index("cursor")
+
+
+def test_send_agents_input_multi_and_cli(monkeypatch, capsys):
+    sent = []
+
+    def fake_herdr(machine, *args, timeout=60):
+        sent.append((machine, args))
+        return True, {"result": {}}, None
+
+    monkeypatch.setattr(drivers, "_herdr", fake_herdr)
+    res = fleet.send_agents_input([{"machine": "local", "target": "a1"}, {"machine": "brunhild", "target": "a2"}], "hello")
+    assert res["ok"] is True
+    assert [(r["machine"], r["target"]) for r in res["results"]] == [("local", "a1"), ("brunhild", "a2")]
+    assert sent[0][0] is None
+    assert sent[1][0] == "brunhild"
+
+    assert cli.main(["agents", "send", "a1,brunhild:a2", "status?", "--json"]) == 0
+    cli_res = json.loads(capsys.readouterr().out)
+    assert cli_res["ok"] is True
+    assert len(cli_res["results"]) == 2
