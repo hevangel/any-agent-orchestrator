@@ -1,6 +1,6 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-11-27T15:12:44Z",
+  "updated_at": "2026-11-29T15:47:29Z",
   "updated_by": "ChatGPT",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
@@ -152,22 +152,6 @@
       "notes": "Small model for routing and structured tool calls; input/output may be retained and used for model training; rate-limited."
     },
     {
-      "id": "openrouter-recraft-v4-1-flash-v2",
-      "provider": "OpenRouter / Recraft",
-      "offer": "Recraft V4.1 Flash V2 free image generation API",
-      "kind": "promo",
-      "amount": "Free image generation ($0/image)",
-      "agent_ids": [],
-      "access": [
-        "api"
-      ],
-      "url": "https://openrouter.ai/recraft/recraft-v4.1-flash-v2:free",
-      "expires": "2026-11-28",
-      "status": "active",
-      "verified_at": "2026-11-27",
-      "notes": "Text-to-image only, no image inputs, style references or editing; palette and background controls. Free variant subject to OpenRouter 50 requests/day and 20/min unless eligible for paid quota upgrade; no fixed image allowance; ends November 28. Official Nov 21 check: free variant retiring Nov 28; paid endpoints remain. Text-to-image only; no image inputs or style references."
-    },
-    {
       "id": "openrouter-free-router",
       "provider": "OpenRouter",
       "offer": "Automatic free-model router",
@@ -185,7 +169,7 @@
       "url": "https://openrouter.ai/collections/free-models",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-11-25",
+      "verified_at": "2026-11-29",
       "notes": "Model openrouter/free routes to an eligible zero-priced model, which may vary per call. OpenRouter :free variants require no credit purchase; default 50 requests/day and 20/min, 1,000/day after $10 purchased. No fixed token allowance. Verified OpenRouter free catalog: :free models are 20 requests/min and 50/day, rising to 1,000/day after a qualifying $10 credit purchase; failed requests count toward daily cap."
     },
     {
@@ -674,8 +658,8 @@
       "url": "https://hiapi.ai/en/promotions/black-friday-2026",
       "expires": "2026-11-30",
       "status": "active",
-      "verified_at": "2026-11-27",
-      "notes": "PURCHASE REQUIRED: at least one successful top-up of any amount. Nov 24–30 Pacific, daily unused tokens expire. OpenAI-compatible API; check promotion activation and overage settings before use. Exact throughput, card and retention terms unverified. Up to 70M tokens over seven days if fully used. REQUIRED header X-HiAPI-Promotion: deepseek-v41-flash-bf2026; requests without it are billed normally. Resets midnight Pacific."
+      "verified_at": "2026-11-29",
+      "notes": "PURCHASE REQUIRED: at least one successful top-up of any amount. Nov 24–30 Pacific, daily unused tokens expire. OpenAI-compatible API; check promotion activation and overage settings before use. Exact throughput, card and retention terms unverified. Up to 70M tokens over seven days if fully used. REQUIRED header X-HiAPI-Promotion: deepseek-v41-flash-bf2026; requests without it are billed normally. Resets midnight Pacific. Official FAQ confirms 429 without charge when promotional quota exhausted; removing header enables paid calls."
     },
     {
       "id": "hiapi-black-friday-media-spendback-2026",
@@ -696,7 +680,7 @@
       "url": "https://hiapi.ai/en/promotions/black-friday-2026",
       "expires": "2026-11-30",
       "status": "active",
-      "verified_at": "2026-11-27",
+      "verified_at": "2026-11-29",
       "notes": "PAID discount: media spend thresholds $50/$100/$300/$500 for 5/10/15/20%, cap $100; single top-up $50/$100/$300 for 5/8/10%, cap $50. Nov 24–30 Pacific. Card and retention terms unverified; no free video quota."
     },
     {
@@ -750,6 +734,43 @@
       "status": "active",
       "verified_at": "2026-11-27",
       "notes": "Released November 26, 2026. Text input, structured decisions output, 32,768-token context; not chat generation. OpenRouter API key; free route rate-limited, baseline previously documented as 50 requests/day and 20/min; current model-specific limits, card requirement and retention unverified. Useful for routing and screening agent actions; not deterministic verification."
+    },
+    {
+      "id": "qiniu-conatus-free-2026",
+      "provider": "Qiniu",
+      "offer": "Conatus free model API",
+      "kind": "promo",
+      "amount": "100 million tokens/day for verified users; up to 1 billion after recharge",
+      "agent_ids": [
+        "opencode",
+        "pi",
+        "hermes",
+        "kilo"
+      ],
+      "access": [
+        "api"
+      ],
+      "url": "https://www.qiniu.com/ai/model/qiniu/conatus-free",
+      "expires": "2026-11-30",
+      "status": "active",
+      "verified_at": "2026-11-29",
+      "notes": "Identity verification required; no purchase stated for baseline, higher allowance purchase-gated. Free-only model rejects calls when quota exhausted; no paid fallback. OpenAI-compatible and Messages API. Card, regional eligibility, rate limits and retention unverified."
+    },
+    {
+      "id": "muapi-black-friday-2026",
+      "provider": "Muapi",
+      "offer": "Black Friday media API discounts",
+      "kind": "promo",
+      "amount": "Up to 89% off standard market prices",
+      "agent_ids": [],
+      "access": [
+        "api"
+      ],
+      "url": "https://muapi.ai/black-friday",
+      "expires": "2026-11-30",
+      "status": "active",
+      "verified_at": "2026-11-29",
+      "notes": "PAID inference; ends 23:59 UTC. Nano Banana Pro 4K $0.033/image, Nano Banana 2 4K $0.022/image, Wan 3.0 1080p $0.10/sec, Seedance 2.5 720p $0.27/sec. Credits never expire. Card, retention and rate limits unverified."
     }
   ]
 }
