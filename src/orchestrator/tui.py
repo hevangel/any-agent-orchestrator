@@ -22,6 +22,7 @@ from orchestrator.state import read_json
 
 TAB_ORDER = [
     ("projects", "Projects"),
+    ("agents", "Agents & schedules"),
     ("machines", "Machines"),
     ("quotas", "Quotas"),
     ("usage", "Tokens & cost"),
@@ -238,7 +239,7 @@ def render_machines_text(data) -> Text:
     return Text.from_markup("\n".join(lines))
 
 
-def render_machines_renderables(data, live_agents=None, schedules=None):
+def render_agents_renderables(live_agents=None, schedules=None):
     out = []
     live = live_agents or {}
     live_list = live.get("agents") or []
@@ -273,8 +274,12 @@ def render_machines_renderables(data, live_agents=None, schedules=None):
         )
     if not sched_list:
         sched_tbl.add_row("—", "no scheduled runs", "", "", "", "", "")
-    out.extend([Text(""), sched_tbl, Text(""), render_machines_text(data)])
+    out.extend([Text(""), sched_tbl])
     return out
+
+
+def render_machines_renderables(data):
+    return [render_machines_text(data)]
 
 
 def render_quotas_renderables(data):
@@ -627,11 +632,12 @@ class DashboardTUI(App):
     """
     BINDINGS = [
         Binding("1", "tab('projects')", "Projects"),
-        Binding("2", "tab('machines')", "Machines"),
-        Binding("3", "tab('quotas')", "Quotas"),
-        Binding("4", "tab('usage')", "Tokens"),
-        Binding("5", "tab('free')", "Free"),
-        Binding("6", "tab('prices')", "Price"),
+        Binding("2", "tab('agents')", "Agents"),
+        Binding("3", "tab('machines')", "Machines"),
+        Binding("4", "tab('quotas')", "Quotas"),
+        Binding("5", "tab('usage')", "Tokens"),
+        Binding("6", "tab('free')", "Free"),
+        Binding("7", "tab('prices')", "Price"),
         Binding("l", "launch_modal", "Launch"),
         Binding("a", "agent_control_modal", "Agents"),
         Binding("s", "schedule_modal", "Schedules"),
@@ -689,15 +695,15 @@ class DashboardTUI(App):
     def reload_views(self, include_live=True) -> None:
         bundle = load_snapshot_bundle(include_live=include_live)
         self.query_one("#view-projects", Static).update(render_projects_text(bundle["projects"]))
-        self._update_group("#view-machines", render_machines_renderables(
-            bundle["machines"], bundle.get("live_agents"), bundle.get("schedules")))
+        self._update_group("#view-agents", render_agents_renderables(bundle.get("live_agents"), bundle.get("schedules")))
+        self._update_group("#view-machines", render_machines_renderables(bundle["machines"]))
         self._update_group("#view-quotas", render_quotas_renderables(bundle["quotas"]))
         self._update_group("#view-usage", render_usage_renderables(bundle["usage"], self.range_days))
         self._update_group("#view-free", render_free_renderables(bundle["free"]))
         self._update_group("#view-prices", render_prices_renderables(bundle["prices"]))
         mode = "auto-collect on" if self.refresh_enabled else "snapshots only"
         self.query_one("#status-bar", Static).update(
-            f"Updated {datetime.now().strftime('%H:%M:%S')} · {mode} · keys: 1-6 tabs, l launch, a agents, s schedules, r refresh, d range ({self.range_days}d), t theme, q quit"
+            f"Updated {datetime.now().strftime('%H:%M:%S')} · {mode} · keys: 1-7 tabs, l launch, a agents, s schedules, r refresh, d range ({self.range_days}d), t theme, q quit"
         )
 
     def _update_group(self, selector, renderables) -> None:

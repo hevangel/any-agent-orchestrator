@@ -1,11 +1,12 @@
 # Dashboards
 
-`uv run aao serve` serves `dashboard/index.html` at <http://127.0.0.1:8765/> and runs the collectors in the background (machines every 60 s, quotas every 15 min, usage every 1 h, scheduled runs every 60 s). `uv run aao tui [--tab projects|machines|quotas|usage|free|prices] [--no-refresh]` (`src/orchestrator/tui.py`) runs the same six tabs in the terminal with keyboard navigation (`1`–`6` tabs, `r` refresh, `d` range 7/30/90d, `t` theme, `q` quit). Snapshots go to `state/` (gitignored); committed data lives in `data/`. `uv run aao collect [machines|quotas|usage]` runs one collector from the shell.
+`uv run aao serve` serves `dashboard/index.html` at <http://127.0.0.1:8765/> and runs the collectors in the background (machines every 60 s, quotas every 15 min, usage every 1 h, scheduled runs every 60 s). `uv run aao tui [--tab projects|agents|machines|quotas|usage|free|prices] [--no-refresh]` (`src/orchestrator/tui.py`) runs the same seven tabs in the terminal with keyboard navigation (`1`–`7` tabs, `l` launch, `a` agents, `s` schedules, `r` refresh, `d` range 7/30/90d, `t` theme, `q` quit). Snapshots go to `state/` (gitignored); committed data lives in `data/`. `uv run aao collect [machines|quotas|usage]` runs one collector from the shell.
 
 | Tab | Source | Module |
 | --- | --- | --- |
 | Projects | `projects/*.json` + `workspace/project-location.json`: GitHub Project link, parent repo, owned submodule tree, external references, per-repo `machine`/`path` checkouts | `projects.py`, [spec/github_project.md](github_project.md#project-configs) |
-| Machines | herdr + SSH probe + cloud task lists + live `herdr` agents & `state/schedules.json` | `machines.py`, `probe.py`, `fleet.py`, [spec/machines.md](machines.md) |
+| Agents & schedules | live `herdr` agents (local + SSH), interactive launch into `herdr`, `state/schedules.json` | `fleet.py` |
+| Machines | herdr + SSH probe + cloud task lists | `machines.py`, `probe.py`, [spec/machines.md](machines.md) |
 | Quotas | CLI status screens → Copilot entitlement API → quota-cli → Codex logs; web usage pages (Muse) | `quotas.py`, `quota_screens.py`, `web_muse.py` |
 | Tokens & cost | local session logs on every machine, priced from the price table | `usage_scan.py`, `usage.py`, `pricing.py` |
 | Free tokens | `data/free_tokens.json` | `free_tokens.py` |

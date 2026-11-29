@@ -103,7 +103,7 @@ uv run aao projects list|validate|status <id>      # managed projects (projects/
 uv run aao projects sync <id> [--dry-run]           # rebuild the owned-repo tree from live .gitmodules
 uv run aao projects setup <id> [--dry-run]          # create/complete the GitHub Project: fields, labels, repos, every issue
 uv run aao serve                          # dashboard at http://127.0.0.1:8765/ + background collectors & schedules
-uv run aao tui [--tab projects|machines|quotas|usage|free|prices] [--no-refresh]   # terminal dashboard (Textual TUI)
+uv run aao tui [--tab projects|agents|machines|quotas|usage|free|prices] [--no-refresh]   # terminal dashboard (Textual TUI)
 uv run aao agents list|read|send|stop|launch   # live herdr agent control & launching across local/SSH machines
 uv run aao schedules list|add|pause|resume|run|delete|tick   # recurring & cron-based agent runs (state/schedules.json)
 uv run aao collect [machines|quotas|usage]   # one collector, summary to stdout (--json for the document)

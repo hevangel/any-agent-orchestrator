@@ -1196,7 +1196,7 @@ def main(argv=None):
     p.set_defaults(func=cmd_serve)
 
     p = sub.add_parser("tui", help="run the terminal dashboard (Textual TUI)")
-    p.add_argument("--tab", default="projects", choices=["projects", "machines", "quotas", "usage", "free", "prices"])
+    p.add_argument("--tab", default="projects", choices=["projects", "agents", "machines", "quotas", "usage", "free", "prices"])
     p.add_argument("--no-refresh", action="store_true", help="show existing snapshots without background collectors")
     p.set_defaults(func=cmd_tui)
 
