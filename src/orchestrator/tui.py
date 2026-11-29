@@ -679,7 +679,7 @@ class DashboardTUI(App):
                     if not self._stop_event.is_set():
                         self.call_from_thread(self.reload_views)
             if now >= next_sched:
-                next_sched = now + 30.0
+                next_sched = now + server.SCHEDULE_TICK_SECONDS
                 try:
                     fleet.tick_schedules()
                 except Exception:
@@ -723,9 +723,11 @@ class DashboardTUI(App):
     def action_refresh_now(self) -> None:
         self.reload_views(include_live=True)
         if self.refresh_enabled:
-            self.query_one("#status-bar", Static).update("Refreshing collectors in background…")
-            for name in COLLECTORS:
-                threading.Thread(target=self._run_one_and_reload, args=(name,), daemon=True).start()
+            active = self.query_one("#tabs", TabbedContent).active
+            collector = {"machines": "machines", "quotas": "quotas", "usage": "usage"}.get(active)
+            if collector:
+                self.query_one("#status-bar", Static).update(f"Refreshing {collector} collector in background…")
+                threading.Thread(target=self._run_one_and_reload, args=(collector,), daemon=True).start()
 
     def _run_one_and_reload(self, name: str) -> None:
         server.run_collector(name)

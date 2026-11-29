@@ -10,7 +10,8 @@ from orchestrator.collect import COLLECTORS
 from orchestrator.plan_prices import PLANS_FILE
 from orchestrator.state import DASHBOARD_DIR, DATA_DIR, STATE_DIR, read_json
 
-INTERVALS = {"machines": 60, "quotas": 300, "usage": 600}
+INTERVALS = {"machines": 60, "quotas": 900, "usage": 3600}
+SCHEDULE_TICK_SECONDS = 60.0
 API_FILES = {
     "machines": STATE_DIR / "machines.json",
     "quotas": STATE_DIR / "quotas.json",
@@ -49,7 +50,7 @@ def _scheduler(intervals):
                 due[name] = now + interval
                 threading.Thread(target=run_collector, args=(name,), daemon=True).start()
         if now >= next_sched:
-            next_sched = now + 30.0
+            next_sched = now + SCHEDULE_TICK_SECONDS
             try:
                 fleet.tick_schedules()
             except Exception:
