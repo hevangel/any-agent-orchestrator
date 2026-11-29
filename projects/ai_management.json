@@ -1,0 +1,15 @@
+{
+  "schema": "aao-project-v1",
+  "id": "ai_management",
+  "title": "ai_management",
+  "description": "A business and management website written and maintained entirely by AI: five-publication-style case studies and essays on AI strategy, organization design, and value creation.",
+  "github_project": {
+    "owner": "hevangel",
+    "number": 4,
+    "url": "https://github.com/users/hevangel/projects/4"
+  },
+  "repo": {
+    "name": "hevangel/ai_management",
+    "url": "https://github.com/hevangel/ai_management"
+  }
+}

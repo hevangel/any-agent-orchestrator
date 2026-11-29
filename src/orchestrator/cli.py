@@ -61,6 +61,11 @@ def cmd_serve(args):
     serve(args.host, args.port, refresh=not args.no_refresh)
 
 
+def cmd_tui(args):
+    from orchestrator.tui import run_tui
+    run_tui(tab=args.tab, refresh=not args.no_refresh)
+
+
 def _plan_prices(args):
     """`aao prices plans update|validate|list`: subscription plan prices in data/plan_prices.json."""
     from orchestrator import plan_prices, plan_update
@@ -1071,6 +1076,11 @@ def main(argv=None):
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-refresh", action="store_true", help="serve existing snapshots only")
     p.set_defaults(func=cmd_serve)
+
+    p = sub.add_parser("tui", help="run the terminal dashboard (Textual TUI)")
+    p.add_argument("--tab", default="projects", choices=["projects", "machines", "quotas", "usage", "free", "prices"])
+    p.add_argument("--no-refresh", action="store_true", help="show existing snapshots without background collectors")
+    p.set_defaults(func=cmd_tui)
 
     p = sub.add_parser("prices", help="price table tools")
     p.add_argument("action", choices=["update", "sync", "validate", "lookup", "plans"],

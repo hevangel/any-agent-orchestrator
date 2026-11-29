@@ -43,3 +43,6 @@
 [submodule "external/grok-web-sdk"]
 	path = external/grok-web-sdk
 	url = https://github.com/ashwaniarya/grok-web-sdk.git
+[submodule "external/muse-api"]
+	path = external/muse-api
+	url = https://github.com/useapi/muse-api.git
