@@ -14,9 +14,23 @@ Our manifesto:
 
 ## The fleet dashboard
 
+Run the dashboard as a **web GUI**, a **terminal TUI**, or **CLI commands**:
+
 ```bash
 uv sync
-uv run aao serve        # open http://127.0.0.1:8765/
+uv run aao serve                                   # web GUI at http://127.0.0.1:8765/ + background collectors
+uv run aao tui [--tab projects|machines|quotas|usage|free|prices] [--no-refresh]   # terminal TUI
+```
+
+In TUI mode, press `1`–`6` to switch tabs, `r` to refresh, `d` to cycle the usage range (`7d` / `30d` / `90d`), `t` to toggle dark/light theme, and `q` to quit.
+
+From the CLI directly:
+
+```bash
+uv run aao collect [machines|quotas|usage] [--json]   # run collectors and print summary or JSON
+uv run aao projects list|validate|status <id>         # inspect managed projects and GitHub Project status
+uv run aao prices validate|lookup <model>             # query API prices (also: aao prices plans list)
+uv run aao free-tokens validate                       # validate free-token offers
 ```
 
 One page, six tabs, refreshed in the background:

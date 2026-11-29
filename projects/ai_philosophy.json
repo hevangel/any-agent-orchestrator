@@ -1,0 +1,44 @@
+{
+  "schema": "aao-project-v1",
+  "id": "ai_philosophy",
+  "title": "ai_philosophy",
+  "description": "A philosophy website written and maintained entirely by AI: essays, college papers, knowledge base notes, and research summaries.",
+  "github_project": {
+    "owner": "hevangel",
+    "number": 3,
+    "url": "https://github.com/users/hevangel/projects/3"
+  },
+  "repo": {
+    "name": "hevangel/ai_philosophy",
+    "url": "https://github.com/hevangel/ai_philosophy",
+    "submodules": [
+      {
+        "path": "better-call-sophie",
+        "name": "hevangel/better-call-sophie",
+        "url": "https://github.com/hevangel/better-call-sophie",
+        "external": [
+          {
+            "path": "external/comfyui",
+            "name": "Comfy-Org/ComfyUI",
+            "url": "https://github.com/Comfy-Org/ComfyUI"
+          },
+          {
+            "path": "external/remotion",
+            "name": "remotion-dev/remotion",
+            "url": "https://github.com/remotion-dev/remotion"
+          },
+          {
+            "path": "external/auto-editor",
+            "name": "WyattBlue/auto-editor",
+            "url": "https://github.com/WyattBlue/auto-editor"
+          },
+          {
+            "path": "external/whisper",
+            "name": "openai/whisper",
+            "url": "https://github.com/openai/whisper"
+          }
+        ]
+      }
+    ]
+  }
+}
