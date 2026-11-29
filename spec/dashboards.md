@@ -1,6 +1,6 @@
 # Dashboards
 
-`uv run aao serve` serves `dashboard/index.html` at <http://127.0.0.1:8765/> and runs the collectors in the background (machines every 60 s, quotas every 5 min, usage every 10 min). `uv run aao tui [--tab projects|machines|quotas|usage|free|prices] [--no-refresh]` (`src/orchestrator/tui.py`) runs the same six tabs in the terminal with keyboard navigation (`1`–`6` tabs, `r` refresh, `d` range 7/30/90d, `t` theme, `q` quit). Snapshots go to `state/` (gitignored); committed data lives in `data/`. `uv run aao collect [machines|quotas|usage]` runs one collector from the shell.
+`uv run aao serve` serves `dashboard/index.html` at <http://127.0.0.1:8765/> and runs the collectors in the background (machines every 60 s, quotas every 15 min, usage every 1 h, scheduled runs every 60 s). `uv run aao tui [--tab projects|machines|quotas|usage|free|prices] [--no-refresh]` (`src/orchestrator/tui.py`) runs the same six tabs in the terminal with keyboard navigation (`1`–`6` tabs, `r` refresh, `d` range 7/30/90d, `t` theme, `q` quit). Snapshots go to `state/` (gitignored); committed data lives in `data/`. `uv run aao collect [machines|quotas|usage]` runs one collector from the shell.
 
 | Tab | Source | Module |
 | --- | --- | --- |

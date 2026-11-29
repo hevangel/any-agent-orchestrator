@@ -140,3 +140,9 @@ def test_cli_agents_and_schedules_and_tui_machines(tmp_path, monkeypatch, capsys
 
     renderables = tui.render_machines_renderables({"missing": True}, live_agents=fleet.list_agents(), schedules=listed)
     assert len(renderables) >= 4
+
+
+def test_server_collector_and_schedule_intervals():
+    from orchestrator import server
+    assert server.INTERVALS == {"machines": 60, "quotas": 900, "usage": 3600}
+    assert server.SCHEDULE_TICK_SECONDS == 60.0

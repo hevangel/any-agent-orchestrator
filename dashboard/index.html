@@ -936,16 +936,21 @@ document.querySelectorAll("nav [data-tab]").forEach(b => b.addEventListener("cli
   document.querySelectorAll("main section").forEach(x => { x.hidden = x.id !== "tab-" + b.dataset.tab; });
   try { localStorage.setItem("aao-tab", b.dataset.tab); } catch {}
 }));
+const TAB_COLLECTOR = { machines: "machines", quotas: "quotas", usage: "usage" };
 $("#refresh").addEventListener("click", async () => {
   const btn = $("#refresh");
+  const activeTab = document.querySelector('nav [data-tab][aria-selected="true"]')?.dataset.tab || "projects";
+  const collector = TAB_COLLECTOR[activeTab];
   btn.disabled = true;
   btn.textContent = "Refreshing…";
-  $("#updated").textContent = "Refreshing…";
+  $("#updated").textContent = collector ? `Refreshing ${collector}…` : "Refreshing…";
   try {
-    await Promise.all([load(), fetch("/api/refresh", { method: "POST" })]);
+    const tasks = [load()];
+    if (collector) tasks.push(fetch(`/api/refresh?what=${encodeURIComponent(collector)}`, { method: "POST" }));
+    await Promise.all(tasks);
   } finally {
     setTimeout(() => { btn.disabled = false; btn.textContent = "Refresh"; }, 1500);
-    setTimeout(load, 8000);
+    if (collector) setTimeout(load, 8000);
   }
 });
 $("#theme").addEventListener("click", () => {
