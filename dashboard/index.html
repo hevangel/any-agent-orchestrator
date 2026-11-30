@@ -465,6 +465,13 @@ function renderSendBox(statusEl) {
       h("label", {}, h("span", { class: "switch" }, idle, h("span", {})), "Run only when idle"),
       h("span", { class: "meta" }, "Leave both empty to send once now. Cron uses this computer's local time.")));
 }
+function fmtShort(iso) {   // compact: a time for today, else a date
+  const d = iso ? new Date(iso) : null;
+  if (!d || isNaN(d)) return "";
+  return d.toDateString() === new Date().toDateString()
+    ? d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+    : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
 function fmtLocal(iso) {
   if (!iso) return "—";
   const d = new Date(iso);
@@ -656,7 +663,52 @@ function renderAgents(data, { force = false } = {}) {
   fill(sec,
     h("p", { class: "meta" }, "Live ", h("code", {}, "herdr"), " agents across local and SSH machines, interactive launching with ", h("code", {}, "workspace/project-location.json"), " checkouts, and prompts sent into running agents now or on a schedule."),
     renderLiveAgentsCard(),
-    h("div", { class: "grid" }, renderLaunchCard(), renderSchedulesCard()));
+    h("div", { class: "grid" }, renderLaunchCard(), renderCloudCard(), renderSchedulesCard()));
+}
+/* Cloud agents: sessions hosted by the AI labs (state/cloud.json, refreshed every 2 min). */
+let cloudBundle = null;
+function renderCloud(data) {
+  cloudBundle = data;
+  const el = $("#cloud-card");
+  if (el) el.replaceWith(renderCloudCard());
+}
+function renderCloudCard() {
+  const data = cloudBundle;
+  const msg = h("div", { class: "meta", style: "margin-top:6px" });
+  const refresh = h("button", { class: "btn-sm", onclick: async () => {
+    refresh.disabled = true; msg.textContent = "Reading cloud sessions…";
+    await fetch("/api/refresh?what=cloud", { method: "POST" });
+    setTimeout(async () => { renderCloud(await api("cloud")); }, 6000);
+  } }, "Refresh");
+  const head = h("div", { class: "links", style: "justify-content:space-between;align-items:center" },
+    h("h3", { style: "margin:0" }, "Cloud agents"), refresh);
+  if (!data || data.missing)
+    return h("div", { class: "card", id: "cloud-card" }, head,
+      h("p", { class: "meta" }, "No cloud snapshot yet; it is collected in the background, or run ", h("code", {}, "uv run aao collect cloud"), "."), msg);
+  const blocks = (data.providers || []).map(p => {
+    const counts = Object.entries(p.counts || {}).map(([k, v]) => `${v} ${k}`).join(", ") || "no sessions";
+    const tasks = (p.tasks || []).slice(0, 8);
+    const hasRepo = tasks.some(t => t.repo), hasTime = tasks.some(t => t.updated_at);
+    const readClaude = p.provider === "claude" ? h("button", { class: "btn-sm", title: "Opens your saved claude.ai login in Chrome and reads the Claude Code session list", onclick: async ev => {
+      ev.currentTarget.disabled = true; msg.textContent = "Reading claude.ai/code (opens Chrome)…";
+      const res = await postJson("/api/cloud/claude-refresh", {});
+      msg.textContent = res.ok ? `Read ${res.tasks.length} Claude Code cloud session(s).` : `Error: ${res.error}`;
+      renderCloud(await api("cloud"));
+    } }, "Read claude.ai") : null;
+    return h("div", { class: "cloud-provider" },
+      h("div", { class: "links", style: "justify-content:space-between;align-items:center;margin-top:10px" },
+        h("b", {}, p.label), h("span", {}, statusBadge(p.status), " ", h("span", { class: "meta" }, counts), " ", readClaude)),
+      p.error ? h("div", { class: "meta" }, p.error) : null,
+      tasks.length ? h("div", { class: "table-wrap" }, h("table", {},
+        h("tr", {}, ...["Session", "State", hasRepo ? "Repo" : null, hasTime ? "Updated" : null].filter(Boolean).map(t => h("th", {}, t))),
+        tasks.map(t => h("tr", {},
+          h("td", { class: "wrap" }, t.url ? h("a", { href: t.url, target: "_blank", rel: "noopener" }, t.title || t.id) : (t.title || t.id)),
+          h("td", {}, t.state), hasRepo ? h("td", { class: "wrap" }, t.repo || "") : null,
+          hasTime ? h("td", { title: t.updated_at ? fmtLocal(t.updated_at) : "" }, fmtShort(t.updated_at)) : null)))) : null,
+      h("details", {}, h("summary", { class: "meta" }, "Start or follow up from the CLI"), h("code", { style: "font-size:12px;overflow-wrap:anywhere" }, p.dispatch)));
+  });
+  return h("div", { class: "card", id: "cloud-card" }, head,
+    h("div", { class: "meta" }, `Updated ${fmtLocal(data.collected_at)}`), ...blocks, msg);
 }
 function renderMachines(data) {
   const sec = $("#tab-machines");
@@ -666,11 +718,6 @@ function renderMachines(data) {
   if (hosts.length) {
     out.push(h("div", { class: "class-title" }, "This computer & SSH machines"));
     out.push(h("div", { class: "grid host-grid" }, hosts.map(hostCard)));
-  }
-  const cloud = data.machines.filter(m => m.class === "cloud");
-  if (cloud.length) {
-    out.push(h("div", { class: "class-title" }, "Cloud agents (AI labs)"));
-    out.push(h("div", { class: "grid" }, cloud.map(cloudCard)));
   }
   if (data.herdr_error) out.push(h("p", { class: "err" }, "herdr: " + data.herdr_error));
   fill(sec, ...out);
@@ -711,17 +758,6 @@ function gpuMeters(g) {
   const facts = [g.driver ? "driver " + g.driver : "", !meters.length && g.memory_total ? fmtGiB(g.memory_total) : "",
     !meters.length ? "no load data from the OS" : ""].filter(Boolean).join(" · ");
   return [h("div", { class: "gpu-name" }, h("b", {}, "GPU"), " ", g.name, facts ? h("span", { class: "meta" }, " · " + facts) : null), ...meters];
-}
-function cloudCard(m) {
-  const counts = Object.entries(m.counts || {}).map(([k, v]) => `${v} ${k}`).join(", ") || "no tasks";
-  const tasks = (m.tasks || []).slice(0, 8);
-  return h("div", { class: "card" },
-    h("h3", {}, m.label, h("span", { class: "chip" }, "cloud")),
-    h("div", { class: "sub" }, statusBadge(m.status), "  ·  ", counts),
-    m.error ? h("div", { class: m.status === "untracked" ? "meta" : "err" }, m.error) : null,
-    tasks.length ? h("div", { class: "table-wrap" }, h("table", {}, h("tr", {}, h("th", {}, "Task"), h("th", {}, "State"), h("th", {}, "Repo")),
-      tasks.map(t => h("tr", {}, h("td", { class: "wrap" }, t.url ? h("a", { href: t.url, target: "_blank", rel: "noopener" }, t.title || t.id) : (t.title || t.id)), h("td", {}, t.state), h("td", {}, t.repo || ""))))) : null,
-    h("details", {}, h("summary", {}, "Dispatch"), h("code", { style: "font-size:12px;overflow-wrap:anywhere" }, m.dispatch)));
 }
 
 /* ------------------------------------------------------------------ quotas */
@@ -1113,7 +1149,7 @@ function renderPrices(data) {
 }
 
 /* -------------------------------------------------------------------- boot */
-const RENDER = { projects: renderProjects, agents: renderAgents, machines: renderMachines, quotas: renderQuotas, usage: renderUsage, "free-tokens": renderFree, prices: renderPrices };
+const RENDER = { projects: renderProjects, agents: renderAgents, cloud: renderCloud, machines: renderMachines, quotas: renderQuotas, usage: renderUsage, "free-tokens": renderFree, prices: renderPrices };
 async function load() {
   // Draw each tab as soon as its own data arrives: snapshot tabs answer in milliseconds, while the
   // Agents tab asks every herdr machine live over SSH and takes seconds.
@@ -1128,7 +1164,7 @@ document.querySelectorAll("nav [data-tab]").forEach(b => b.addEventListener("cli
   document.querySelectorAll("main section").forEach(x => { x.hidden = x.id !== "tab-" + b.dataset.tab; });
   try { localStorage.setItem("aao-tab", b.dataset.tab); } catch {}
 }));
-const TAB_COLLECTOR = { machines: "machines", quotas: "quotas", usage: "usage" };
+const TAB_COLLECTOR = { machines: "machines", agents: "cloud", quotas: "quotas", usage: "usage" };
 $("#refresh").addEventListener("click", async () => {
   const btn = $("#refresh");
   const activeTab = document.querySelector('nav [data-tab][aria-selected="true"]')?.dataset.tab || "projects";

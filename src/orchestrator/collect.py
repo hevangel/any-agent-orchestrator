@@ -23,6 +23,14 @@ def collect_machines():
     return data
 
 
+def collect_cloud():
+    """Cloud agent sessions (Codex cloud, Claude Code cloud, Kiro cloud), shown on the Agents tab."""
+    data = {"schema": "cloud-v1", "providers": machines.collect_cloud(),
+            "collected_at": datetime.now(timezone.utc).isoformat()}
+    write_json(STATE_DIR / "cloud.json", data)
+    return data
+
+
 def _load_history():
     try:
         lines = QUOTA_HISTORY.read_text(encoding="utf-8").splitlines()
@@ -90,4 +98,4 @@ def collect_usage(days=90):
     return out
 
 
-COLLECTORS = {"machines": collect_machines, "quotas": collect_quotas, "usage": collect_usage}
+COLLECTORS = {"machines": collect_machines, "cloud": collect_cloud, "quotas": collect_quotas, "usage": collect_usage}

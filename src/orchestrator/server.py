@@ -10,10 +10,11 @@ from orchestrator.collect import COLLECTORS
 from orchestrator.plan_prices import PLANS_FILE
 from orchestrator.state import DASHBOARD_DIR, DATA_DIR, STATE_DIR, read_json
 
-INTERVALS = {"machines": 60, "quotas": 900, "usage": 3600}
+INTERVALS = {"machines": 60, "cloud": 120, "quotas": 900, "usage": 3600}
 SCHEDULE_TICK_SECONDS = 60.0
 API_FILES = {
     "machines": STATE_DIR / "machines.json",
+    "cloud": STATE_DIR / "cloud.json",
     "quotas": STATE_DIR / "quotas.json",
     "usage": STATE_DIR / "usage.json",
     "free-tokens": DATA_DIR / "free_tokens.json",
@@ -194,6 +195,15 @@ class Handler(SimpleHTTPRequestHandler):
                     name=body.get("name") or None,
                 )
                 return self._json({"ok": True, "schedule": entry})
+            if url.path == "/api/cloud/claude-refresh":
+                # The claude CLI cannot list cloud sessions: read the claude.ai/code sidebar through the
+                # saved browser login (opens Chrome), then rebuild the cloud snapshot.
+                from orchestrator import machines
+
+                res = machines.refresh_claude_cloud()
+                if res.get("ok"):
+                    run_collector("cloud")
+                return self._json(res)
             if url.path == "/api/schedules/toggle":
                 entry = fleet.set_schedule_enabled(body.get("id"), bool(body.get("enabled")))
                 return self._json({"ok": True, "schedule": entry})

@@ -133,6 +133,7 @@ def load_snapshot_bundle(include_live=False):
     return {
         "projects": server.projects_payload(),
         "machines": read_json(server.API_FILES["machines"]) or {"missing": True},
+        "cloud": read_json(server.API_FILES["cloud"]) or {"missing": True},
         "quotas": read_json(server.API_FILES["quotas"]) or {"missing": True},
         "usage": read_json(server.API_FILES["usage"]) or {"missing": True},
         "free": read_json(server.API_FILES["free-tokens"]) or {"missing": True},
@@ -243,7 +244,7 @@ def render_machines_text(data) -> Text:
     return Text.from_markup("\n".join(lines))
 
 
-def render_agents_renderables(live_agents=None, schedules=None):
+def render_agents_renderables(live_agents=None, schedules=None, cloud=None):
     out = []
     live = live_agents or {}
     live_list = live.get("agents") or []
@@ -279,8 +280,26 @@ def render_agents_renderables(live_agents=None, schedules=None):
         )
     if not sched_list:
         sched_tbl.add_row("—", "no scheduled prompts", "", "", "", "", "")
-    out.extend([Text(""), sched_tbl])
+    out.extend([Text(""), render_cloud_table(cloud), Text(""), sched_tbl])
     return out
+
+
+def render_cloud_table(cloud):
+    """Cloud agent sessions (Codex cloud, Claude Code cloud, Kiro cloud) from state/cloud.json."""
+    tbl = Table(title="Cloud agents", expand=True, border_style="dim")
+    for col in ("Provider", "Session", "State", "Repo", "Updated"):
+        tbl.add_column(col)
+    providers = (cloud or {}).get("providers") or []
+    for p in providers:
+        tasks = p.get("tasks") or []
+        if not tasks:
+            tbl.add_row(str(p.get("label")), escape(str(p.get("error") or "no sessions")), "", "", "")
+        for t in tasks[:6]:
+            tbl.add_row(str(p.get("label")), escape(str(t.get("title") or t.get("id") or "")), str(t.get("state") or ""),
+                        str(t.get("repo") or ""), str(t.get("updated_at") or "")[:16].replace("T", " "))
+    if not providers:
+        tbl.add_row("—", "no cloud snapshot yet (uv run aao collect cloud)", "", "", "")
+    return tbl
 
 
 def render_machines_renderables(data):
@@ -712,7 +731,7 @@ class DashboardTUI(App):
     def reload_views(self, include_live=True) -> None:
         bundle = load_snapshot_bundle(include_live=include_live)
         self.query_one("#view-projects", Static).update(render_projects_text(bundle["projects"]))
-        self._update_group("#view-agents", render_agents_renderables(bundle.get("live_agents"), bundle.get("schedules")))
+        self._update_group("#view-agents", render_agents_renderables(bundle.get("live_agents"), bundle.get("schedules"), bundle.get("cloud")))
         self._update_group("#view-machines", render_machines_renderables(bundle["machines"]))
         self._update_group("#view-quotas", render_quotas_renderables(bundle["quotas"]))
         self._update_group("#view-usage", render_usage_renderables(bundle["usage"], self.range_days))
@@ -747,7 +766,7 @@ class DashboardTUI(App):
         self.reload_views(include_live=True)
         if self.refresh_enabled:
             active = self.query_one("#tabs", TabbedContent).active
-            collector = {"machines": "machines", "quotas": "quotas", "usage": "usage"}.get(active)
+            collector = {"machines": "machines", "agents": "cloud", "quotas": "quotas", "usage": "usage"}.get(active)
             if collector:
                 self.query_one("#status-bar", Static).update(f"Refreshing {collector} collector in background…")
                 threading.Thread(target=self._run_one_and_reload, args=(collector,), daemon=True).start()

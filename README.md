@@ -27,7 +27,7 @@ In TUI mode, press `1`–`7` to switch tabs, `l` to launch a new agent into `her
 From the CLI directly:
 
 ```bash
-uv run aao collect [machines|quotas|usage] [--json]   # run collectors and print summary or JSON
+uv run aao collect [machines|cloud|quotas|usage] [--json]   # run collectors and print summary or JSON
 uv run aao agents list|read|send|stop|launch          # live herdr agent control & launching
 uv run aao schedules list|add|pause|resume|run|delete # send a prompt into running agents every N minutes or on a cron schedule
 uv run aao projects list|validate|status <id>         # inspect managed projects and GitHub Project status
@@ -38,7 +38,7 @@ uv run aao free-tokens validate                       # validate free-token offe
 One page, six tabs, refreshed in the background:
 
 - **Projects:** each managed project's GitHub Project link, parent repository, nested submodules and external references, read from `projects/*.json`.
-- **Machines:** CPU, memory and disk for this computer and every machine you've added to herdr, plus which agents are running on each. Cloud agents run by the AI labs are listed separately with their tasks.
+- **Machines:** CPU, memory and disk for this computer and every machine you've added to herdr, plus which agents are running on each. Cloud agents run by the AI labs are listed on the Agents tab.
 - **Quotas:** how much of each subscription's 5-hour, weekly and monthly allowance is left, when it resets, and a warning if you're on track to run out before the reset.
 - **Tokens & cost:** daily token use split into fresh input, cache writes, cache reads and output, and what that use would have cost at public API prices, per day, per model and per session.
 - **Free tokens:** free tiers, credits and promotions you can use, kept current by an agent once a day.
@@ -52,7 +52,7 @@ Quota numbers are read from each installed agent's own `/usage` or `/status` scr
 
 - **This computer**, in herdr terminal panes.
 - **Your other machines over SSH.** Add them once with `herdr machine add`; every herdr command then works against them with `--machine <name>`. A machine herdr can't run on (FreeBSD, for example) can still be listed in `config.json` so the dashboard shows its CPU, RAM and disks.
-- **Cloud agents from the AI labs:** Codex cloud, GitHub Copilot's coding agent, Claude Code cloud sessions and Cursor's cloud agents. They run in the provider's own machines, work from a GitHub branch and hand back a diff or pull request. They also use up your subscription, so check the Quotas tab first.
+- **Cloud agents from the AI labs:** Codex cloud, Claude Code cloud sessions and Kiro cloud sessions, read through each agent's own CLI (Claude Code's list comes from claude.ai, because its CLI can't list them). They run in the provider's own machines, work from a GitHub branch and hand back a diff or pull request. They also use up your subscription, so check the Quotas tab first.
 
 Details: [spec/machines.md](spec/machines.md).
 

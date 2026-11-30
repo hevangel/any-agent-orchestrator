@@ -10,7 +10,7 @@ An agent plugin that lets one AI agent orchestrate many others across three chan
 | Web interfaces | **playwright-cli** by default; **Claude in Chrome** (native extension) for Claude web and remote Claude Code | Targets and turn protocol: [spec/web_interfaces.md](spec/web_interfaces.md) |
 | Native desktop apps | **computer-use** | Only from the Claude desktop app |
 
-Agents run on three classes of machine — this computer, SSH machines saved in herdr, and cloud agents hosted by the AI labs (Codex cloud, Copilot coding agent, Claude Code cloud, Cursor cloud agents) — [spec/machines.md](spec/machines.md).
+Agents run on three classes of machine — this computer, SSH machines saved in herdr, and cloud agents hosted by the AI labs (Codex cloud, Claude Code cloud, Kiro cloud sessions; listed on the dashboard's Agents tab) — [spec/machines.md](spec/machines.md).
 
 Coordination between agents uses two layers:
 
@@ -112,7 +112,7 @@ uv run aao serve                          # dashboard at http://127.0.0.1:8765/ 
 uv run aao tui [--tab projects|agents|machines|quotas|usage|free|prices] [--no-refresh]   # terminal dashboard (Textual TUI)
 uv run aao agents list|read|send|stop|launch   # live herdr agent control & launching across local/SSH machines
 uv run aao schedules list|add|pause|resume|run|delete|tick   # recurring prompts into running agents: add --prompt .. --to machine:agent (--every N | --cron "0 9 * * 1-5") [--only-when-idle]; never launches (state/schedules.json)
-uv run aao collect [machines|quotas|usage]   # one collector, summary to stdout (--json for the document)
+uv run aao collect [machines|cloud|quotas|usage]   # one collector, summary to stdout (--json for the document)
 uv run aao prices update [--dry-run]      # parse official pricing pages into data/api_prices.json (no LLM)
 uv run aao prices plans update [--dry-run] | list | validate   # subscription plan prices into data/plan_prices.json (no LLM)
 uv run aao prices sync                    # refresh the LiteLLM fallback snapshot into state/

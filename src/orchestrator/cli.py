@@ -39,6 +39,11 @@ def cmd_collect(args):
                                 if g.get("memory_total") and g.get("memory_used") is not None else "")
                         extra += f"  gpu {g['name']}{load}{vram}"
                     print(f"  {m['class']:5} {m['label']:24} {m['status']:12} {extra}  {m.get('error') or ''}")
+            elif name == "cloud":
+                for p in data["providers"]:
+                    print(f"  {p['label']:22} {p['status']:12} {len(p['tasks'])} session(s)  {p.get('error') or ''}")
+                    for t in p["tasks"][:5]:
+                        print(f"      {t['state']:12} {(t['title'] or t['id'] or '')[:60]}")
             elif name == "quotas":
                 for a in data["accounts"]:
                     print(f"  {a['provider']:10} {a.get('plan') or '':10} [{a['source']}]")

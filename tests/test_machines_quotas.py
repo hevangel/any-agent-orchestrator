@@ -36,14 +36,32 @@ def test_herdr_agent_summary():
 
 
 def test_cloud_normalizers():
-    copilot = machines.normalize_copilot([{"id": "t1", "name": "Fix", "state": "COMPLETED",
-                                           "repository": {"nameWithOwner": "o/r"}, "pullRequestUrl": "https://pr"}])
-    assert copilot[0]["state"] == "completed" and copilot[0]["repo"] == "o/r"
+    assert set(machines.CLOUD_PROVIDERS) == {"codex", "claude", "kiro"}
     codex = machines.normalize_codex({"tasks": [{"id": "c1", "title": "T", "status": {"state": "ready"}}]})
     assert codex[0]["state"] == "ready"
-    cursor = machines.normalize_cursor({"agents": [{"id": "bc1", "name": "A", "status": "RUNNING",
-                                                    "source": {"repository": "https://github.com/o/r"}}]})
-    assert cursor[0]["state"] == "running"
+    # kiro-cli chat --list-sessions --format json: local sessions per cwd, cloud ones account-wide
+    kiro = machines.normalize_kiro([
+        {"cwd": "C:\\x", "sessions": [{"sessionId": "l1", "title": "local", "executionTarget": "local", "status": "idle"}]},
+        {"cwd": "", "sessions": [
+            {"sessionId": "k1", "title": "Older", "updatedAt": "2026-11-29T23:12:41Z", "executionTarget": "cloud-sandbox", "status": "idle"},
+            {"sessionId": "k2", "title": "Newer", "updatedAt": "2026-11-30T04:44:17Z", "executionTarget": "cloud-sandbox", "status": "running"}]}])
+    assert [t["id"] for t in kiro] == ["k2", "k1"] and kiro[0]["state"] == "running"
+    claude = machines.normalize_claude_web({"sections": [
+        {"items": [{"id": "s1", "type": "code", "title": "Fix", "status": "Merged", "runs_on": "cloud",
+                    "url": "https://claude.ai/code/s1"}]},
+        {"items": [{"id": "s1", "type": "code", "title": "Fix", "runs_on": "cloud"},
+                   {"id": "s2", "type": "code", "title": "Mine", "runs_on": "machine"},
+                   {"id": "c3", "type": "chat", "title": "Chat"}]}]})
+    assert [(t["id"], t["state"], t["url"]) for t in claude] == [("s1", "merged", "https://claude.ai/code/s1")]
+
+
+def test_claude_cloud_reads_the_cached_web_listing(tmp_path, monkeypatch):
+    import orchestrator.state as state
+    monkeypatch.setattr(state, "STATE_DIR", tmp_path)
+    tasks, error = machines.cloud_claude()
+    assert tasks == [] and "cannot list" in error
+    (tmp_path / machines.CLAUDE_CLOUD_FILE).write_text('{"tasks": [{"id": "s1", "state": "idle"}]}', encoding="utf-8")
+    assert machines.cloud_claude() == ([{"id": "s1", "state": "idle"}], None)
 
 
 def test_quota_cli_normalizer():

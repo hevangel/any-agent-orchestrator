@@ -5,8 +5,8 @@ ssh    machines saved in herdr (`herdr machine list --json`) and the `hosts` in 
        resources by piping the stdlib probe over SSH; agents via
        `herdr --machine <label> agent list` only when the machine supports herdr
        (`herdr_supported`: saved in herdr, or the host sets `herdr`).
-cloud  agents hosted by an AI lab (Codex cloud, Copilot coding agent, Claude Code cloud
-       sessions, Cursor cloud agents). No CPU/RAM to measure: we track their tasks.
+cloud  agents hosted by an AI lab (Codex cloud, Claude Code cloud, Kiro cloud sessions), read by
+       the `cloud` collector for the Agents tab. No CPU/RAM to measure: we track their sessions.
 """
 
 import json
@@ -144,13 +144,6 @@ def _task(provider, id_, title, state, url=None, repo=None, updated=None, pr=Non
             "url": url, "repo": repo, "updated_at": updated, "pr": pr}
 
 
-def normalize_copilot(items):
-    return [_task("copilot", t.get("id"), t.get("name") or t.get("pullRequestTitle"), t.get("state"),
-                  t.get("pullRequestUrl"), (t.get("repository") or {}).get("nameWithOwner")
-                  if isinstance(t.get("repository"), dict) else t.get("repository"),
-                  t.get("updatedAt"), t.get("pullRequestNumber")) for t in items or []]
-
-
 def normalize_codex(payload):
     items = payload.get("tasks") if isinstance(payload, dict) else payload
     tasks = []
@@ -165,17 +158,34 @@ def normalize_codex(payload):
     return tasks
 
 
-def normalize_cursor(payload):
-    return [_task("cursor", t.get("id"), t.get("name") or t.get("summary"), t.get("status"),
-                  (t.get("target") or {}).get("url"), (t.get("source") or {}).get("repository"),
-                  t.get("createdAt"), (t.get("target") or {}).get("prUrl"))
-            for t in (payload or {}).get("agents") or []]
+def normalize_kiro(payload):
+    """`kiro-cli chat --list-sessions --format json`: one envelope per directory; cloud sessions are
+    account-wide and marked executionTarget "cloud-sandbox"."""
+    tasks = []
+    for envelope in payload if isinstance(payload, list) else [payload or {}]:
+        for s in (envelope or {}).get("sessions") or []:
+            if s.get("executionTarget") != "cloud-sandbox":
+                continue
+            tasks.append(_task("kiro", s.get("sessionId"), s.get("title"), s.get("status"),
+                               repo=", ".join(s["repos"]) if isinstance(s.get("repos"), list) else s.get("repo"),
+                               updated=s.get("updatedAt")))
+    tasks.sort(key=lambda t: t["updated_at"] or "", reverse=True)
+    return tasks
 
 
-def cloud_copilot(limit=30):
-    ok, out, err = _run(["gh", "agent-task", "list", "--limit", str(limit), "--json",
-                         "id,name,state,repository,pullRequestNumber,pullRequestUrl,pullRequestTitle,updatedAt"])
-    return (normalize_copilot(_json(out)), None) if ok else ([], err)
+def normalize_claude_web(listing):
+    """`web_code.sessions()` (the claude.ai/code sidebar): keep the sessions that run in the cloud."""
+    tasks, seen = [], set()
+    for section in (listing or {}).get("sections") or []:
+        for item in section.get("items") or []:
+            # a pinned session is listed under Pinned and again under Recents
+            if item.get("type") != "code" or item.get("runs_on") != "cloud" or item.get("id") in seen:
+                continue
+            seen.add(item.get("id"))
+            url = item.get("url") or (f"https://claude.ai/code/{item['id']}" if item.get("id") else None)
+            tasks.append(_task("claude", item.get("id"), item.get("title"), item.get("status") or "unknown", url,
+                               pr=item.get("pr")))
+    return tasks
 
 
 def cloud_codex(limit=20):
@@ -183,55 +193,72 @@ def cloud_codex(limit=20):
     return (normalize_codex(_json(out)), None) if ok else ([], err)
 
 
-def cloud_cursor(limit=30):
-    """Cursor cloud agents via its REST API; needs CURSOR_API_KEY (Cursor dashboard > Integrations)."""
-    key = os.environ.get("CURSOR_API_KEY")
-    if not key:
-        return [], "CURSOR_API_KEY not set"
-    import base64
+def cloud_kiro(limit=30):
+    ok, out, err = _run(["kiro-cli", "chat", "--list-sessions", "--format", "json"], timeout=40)
+    if not ok:
+        return [], err
+    return normalize_kiro(_json(out))[:limit], None
 
-    from orchestrator.state import http_get_json
 
-    try:
-        payload = http_get_json(f"https://api.cursor.com/v0/agents?limit={limit}", timeout=20, headers={
-            "Authorization": "Basic " + base64.b64encode(f"{key}:".encode()).decode()})
-        return normalize_cursor(payload), None
-    except Exception as exc:  # network, auth and JSON errors all mean "unavailable"
-        return [], str(exc)[:300]
+CLAUDE_CLOUD_FILE = "claude_cloud.json"   # in STATE_DIR, written by refresh_claude_cloud()
+
+
+def cloud_claude(limit=30):
+    """The claude CLI cannot list cloud sessions (only send to one or teleport it), so the list is the
+    last on-demand read of the claude.ai/code sidebar (dashboard button or `aao code sessions`)."""
+    from orchestrator.state import STATE_DIR, read_json
+
+    cached = read_json(STATE_DIR / CLAUDE_CLOUD_FILE)
+    if not cached:
+        return [], "not read yet: the claude CLI cannot list cloud sessions; use Read claude.ai (opens your saved claude.ai login)"
+    return (cached.get("tasks") or [])[:limit], None
+
+
+def refresh_claude_cloud():
+    """Read the claude.ai/code sidebar through the saved browser login and cache its cloud sessions."""
+    from datetime import datetime, timezone
+
+    from orchestrator import web_code
+    from orchestrator.state import STATE_DIR, write_json
+
+    listing = web_code.sessions()
+    if listing.get("ok") is False:
+        return {"ok": False, "error": listing.get("error") or "could not read claude.ai/code"}
+    tasks = normalize_claude_web(listing)
+    write_json(STATE_DIR / CLAUDE_CLOUD_FILE, {"read_at": datetime.now(timezone.utc).isoformat(), "tasks": tasks})
+    return {"ok": True, "tasks": tasks}
 
 
 CLOUD_PROVIDERS = {
-    # id: (label, collector or None, how to dispatch)
-    "codex": ("Codex cloud", cloud_codex, "codex cloud exec --env <ENV_ID> '<task>'"),
-    "copilot": ("Copilot coding agent", cloud_copilot, "gh agent-task create -R OWNER/REPO '<task>'"),
-    "claude": ("Claude Code cloud", None, "claude --cloud '<task>' | claude -p '<msg>' --cloud <id> --output-format json | claude --teleport <id> | list: aao code sessions"),
-    "cursor": ("Cursor cloud agents", cloud_cursor, "POST https://api.cursor.com/v0/agents (CURSOR_API_KEY)"),
+    # id: (label, collector, how to start / follow up)
+    "codex": ("Codex cloud", cloud_codex,
+              "new: codex cloud exec --env <ENV_ID> '<task>' · read: codex cloud status|diff <id> · apply: codex cloud apply <id>"),
+    "claude": ("Claude Code cloud", cloud_claude,
+               "new: claude --cloud '<task>' · follow up: claude -p '<msg>' --cloud <id> · pull down: claude --teleport <id>"),
+    "kiro": ("Kiro cloud sessions", cloud_kiro,
+             "new: kiro-cli chat --v3 --no-interactive --cloud --repo owner/repo '<task>' · "
+             "follow up: kiro-cli chat --v3 --no-interactive --resume-id <id> '<msg>' · open: kiro-cli --resume-id <id>"),
 }
 
 
 def collect_cloud(enabled=None):
+    from concurrent.futures import ThreadPoolExecutor
+
+    chosen = [(p, v) for p, v in CLOUD_PROVIDERS.items() if enabled is None or p in enabled]
+    with ThreadPoolExecutor(max_workers=max(1, len(chosen))) as pool:
+        answers = list(pool.map(lambda item: item[1][1](), chosen))
     machines = []
-    for provider, (label, collector, dispatch) in CLOUD_PROVIDERS.items():
-        if enabled is not None and provider not in enabled:
-            continue
-        entry = {"id": f"cloud:{provider}", "label": label, "class": "cloud", "provider": provider,
-                 "dispatch": dispatch, "tasks": [], "error": None}
-        if collector is None:
-            entry["status"] = "untracked"
-            entry["error"] = "no CLI list command (use aao code sessions or claude.ai/code); CLI: claude --cloud, --teleport, /tasks"
-        else:
-            tasks, error = collector()
-            entry["tasks"], entry["error"] = tasks, error
-            entry["status"] = "online" if error is None else "unavailable"
+    for (provider, (label, _, dispatch)), (tasks, error) in zip(chosen, answers):
         counts = {}
-        for task in entry["tasks"]:
+        for task in tasks:
             counts[task["state"]] = counts.get(task["state"], 0) + 1
-        entry["counts"] = counts
-        machines.append(entry)
+        machines.append({"id": f"cloud:{provider}", "label": label, "class": "cloud", "provider": provider,
+                         "dispatch": dispatch, "tasks": tasks, "error": error, "counts": counts,
+                         "status": "online" if error is None else "unavailable"})
     return machines
 
 
-def collect_all(include_cloud=True, cloud_providers=None):
+def collect_all(include_cloud=False, cloud_providers=None):
     from concurrent.futures import ThreadPoolExecutor
 
     remote, error = ssh_machines()

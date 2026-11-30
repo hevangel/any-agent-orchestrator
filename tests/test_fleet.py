@@ -181,26 +181,25 @@ def test_cli_agents_and_schedules_and_tui_machines(tmp_path, monkeypatch, capsys
     assert listed[0]["enabled"] is False
 
     agents_renderables = tui.render_agents_renderables(live_agents=fleet.list_agents(), schedules=listed)
-    assert len(agents_renderables) == 3
+    assert len(agents_renderables) == 5   # live, spacer, cloud, spacer, schedules
     machines_renderables = tui.render_machines_renderables({"missing": True})
     assert len(machines_renderables) == 1
 
 
 def test_server_collector_and_schedule_intervals():
     from orchestrator import server
-    assert server.INTERVALS == {"machines": 60, "quotas": 900, "usage": 3600}
+    assert server.INTERVALS == {"machines": 60, "cloud": 120, "quotas": 900, "usage": 3600}
     assert server.SCHEDULE_TICK_SECONDS == 60.0
 
 
-def test_cloud_provider_order_places_claude_before_cursor(monkeypatch):
-    monkeypatch.setattr(machines, "cloud_codex", lambda: ([], None))
-    monkeypatch.setattr(machines, "cloud_copilot", lambda: ([], None))
-    monkeypatch.setattr(machines, "cloud_cursor", lambda: ([], None))
-    monkeypatch.setitem(machines.CLOUD_PROVIDERS, "codex", ("Codex cloud", machines.cloud_codex, "codex"))
-    monkeypatch.setitem(machines.CLOUD_PROVIDERS, "copilot", ("Copilot coding agent", machines.cloud_copilot, "copilot"))
-    monkeypatch.setitem(machines.CLOUD_PROVIDERS, "cursor", ("Cursor cloud agents", machines.cloud_cursor, "cursor"))
-    ids = [m["provider"] for m in machines.collect_cloud()]
-    assert ids.index("claude") < ids.index("cursor")
+def test_cloud_providers_are_codex_claude_kiro(monkeypatch):
+    monkeypatch.setitem(machines.CLOUD_PROVIDERS, "codex", ("Codex cloud", lambda: ([], None), "codex"))
+    monkeypatch.setitem(machines.CLOUD_PROVIDERS, "claude", ("Claude Code cloud", lambda: ([], "not read yet"), "claude"))
+    monkeypatch.setitem(machines.CLOUD_PROVIDERS, "kiro", ("Kiro cloud sessions", lambda: (
+        [machines._task("kiro", "k1", "T", "idle")], None), "kiro"))
+    rows = machines.collect_cloud()
+    assert [m["provider"] for m in rows] == ["codex", "claude", "kiro"]
+    assert rows[1]["status"] == "unavailable" and rows[2]["counts"] == {"idle": 1}
 
 
 def test_send_agents_input_multi_and_cli(monkeypatch, capsys):

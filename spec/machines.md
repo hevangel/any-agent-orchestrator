@@ -49,14 +49,15 @@ All herdr control is a deterministic procedure in `src/orchestrator/drivers.py`:
 
 ## Cloud agents (AI labs)
 
-Hosted agents run in the provider's VM against a GitHub repo and deliver a diff or PR. They have no CPU/RAM we can see; what matters is task state and the plan quota they consume (Quotas tab).
+Hosted agents run in the provider's VM against a GitHub repo and deliver a diff or PR. They have no CPU/RAM we can see; what matters is session state and the plan quota they consume (Quotas tab). The `cloud` collector (`aao collect cloud`, every 2 min in `aao serve`, `state/cloud.json`) lists them on the **Agents** tab, in the Cloud agents card between Launch and Scheduled prompts. Three providers are supported, each through its own CLI:
 
-| Provider | List / status | Dispatch | Notes |
+| Provider | List / status | Start / follow up | Notes |
 | --- | --- | --- | --- |
 | Codex cloud | `codex cloud list --json --limit 20`, `codex cloud status <id>` | `codex cloud exec --env <ENV_ID> "<task>"`; `codex cloud diff/apply <id>` | needs a Codex environment configured on chatgpt.com/codex |
-| Copilot coding agent | `gh agent-task list --json ...` | `gh agent-task create -R OWNER/REPO "<task>"` (`--follow` streams logs) | result is a PR; preview CLI |
-| Claude Code cloud | `aao code sessions` (`claude.ai/code`), `/tasks` (in-session) | `claude --cloud "<task>"` (new), `claude -p "<msg>" --cloud <id> [--output-format json]` (fire-and-forget follow-up), `claude --teleport [<id>]` (pull local copy) | Pro/Max/Team/Enterprise via `claude auth login`; push branch first; archive/delete/diffs are web-only; `--remote` deprecated; `--remote-control` steers local from web/mobile |
-| Cursor cloud agents | `GET https://api.cursor.com/v0/agents` (Basic auth, `CURSOR_API_KEY`) | `POST /v0/agents` | API shape taken from Cursor's public docs, not yet tested here; `agent worker` lets Cursor's cloud agents run on your own machine instead |
+| Claude Code cloud | **The `claude` CLI cannot list cloud sessions.** `claude agents --json` shows only local sessions, and `claude --resume` only this machine's history. The list comes from the claude.ai/code sidebar through the saved browser login (`aao code sessions`, or **Read claude.ai** on the card, which opens Chrome), cached in `state/claude_cloud.json`; it is never read on a timer | `claude --cloud "<task>"` (new), `claude -p "<msg>" --cloud <id>` (follow-up; prints `{ok, session_id, url}` with `--output-format json` and does not wait for the reply), `claude --teleport <id>` (pull a local copy; needs a clean checkout of the same repo) | Pro/Max/Team/Enterprise via `claude auth login`; push the branch first; the sidebar has no status for most sessions |
+| Kiro cloud sessions | `kiro-cli chat --list-sessions --format json`: one envelope per directory, cloud sessions are account-wide with `executionTarget: "cloud-sandbox"`, `sessionId`, `title`, `status`, `updatedAt` (verified with kiro-cli 3.7.1; the JSON form is in `--help`, not in the web docs) | `kiro-cli chat --v3 --no-interactive --cloud --repo owner/repo "<task>"` (new), `kiro-cli chat --v3 --no-interactive --cloud --resume "<msg>"` (newest cloud session), `--resume-id <id>` (a given session; the docs do not show it with `--no-interactive`), `kiro-cli chat --sessions` (dashboard) | Pro, Pro+, Pro Max or Power plan; up to 10 cloud sessions at once; Autopilot/Autonomous only; `/chat save` and `/chat load` do not work in cloud sessions |
+
+GitHub Copilot's coding agent and Cursor's cloud agents are no longer listed.
 
 Rules:
 
