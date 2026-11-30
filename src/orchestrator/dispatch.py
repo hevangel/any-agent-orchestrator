@@ -336,7 +336,8 @@ def launch_cli(run, settings):
     # Persist before sending. If the process dies during delivery, poll; never resend.
     run["state"] = "submitting"
     save_run(run)
-    herdr(run, "agent", "prompt", name, prompt(run), "--wait", "--timeout", "1000", timeout=15)
+    # No --wait: a 1 s wait times out while the prompt is already submitted, which read as a failed send.
+    herdr(run, "agent", "prompt", name, prompt(run), timeout=15)
 
 
 def launch_web(run):

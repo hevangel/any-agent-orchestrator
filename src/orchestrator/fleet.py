@@ -71,9 +71,15 @@ def send_agent_input(target, text, machine=None, keys=False):
         if not ok:
             ok, _, err = drivers._herdr(m_arg, "pane", "send-keys", target, *parts, timeout=20)
         return {"ok": ok, "error": err}
-    ok, _, err = drivers._herdr(m_arg, "agent", "prompt", target, text, "--wait", "--timeout", "1000", timeout=20)
-    if not ok:
+    # No --wait: herdr types and submits the prompt before any wait starts, so a wait that times out
+    # (the agent is still busy, or slow to show "working") is not a failed send. Typing the text again
+    # after such an error left a second copy in the agent's input box.
+    ok, _, err = drivers._herdr(m_arg, "agent", "prompt", target, text, timeout=20)
+    if not ok and "agent_not_found" in (err or ""):
+        # a plain pane herdr does not see as an agent: type the text and submit it
         ok, _, err = drivers._herdr(m_arg, "pane", "send-text", target, text, timeout=20)
+        if ok:
+            ok, _, err = drivers._herdr(m_arg, "pane", "send-keys", target, "Enter", timeout=20)
     return {"ok": ok, "error": err}
 
 
@@ -211,7 +217,7 @@ def launch_agent(agent, machine="local", cwd=None, repo=None, worktree_branch=No
         issue_prefix = f"Work on GitHub issue {issue}."
         full_prompt = f"{issue_prefix}\n\n{full_prompt}".strip()
     if full_prompt:
-        ok, _, err = drivers._herdr(m_arg, "agent", "prompt", launched_name, full_prompt, "--wait", "--timeout", "1000", timeout=20)
+        ok, _, err = drivers._herdr(m_arg, "agent", "prompt", launched_name, full_prompt, timeout=20)
         if not ok:
             raise RuntimeError(err or "failed to send initial prompt")
 

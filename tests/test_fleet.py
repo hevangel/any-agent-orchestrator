@@ -41,6 +41,30 @@ def test_list_read_send_stop_agents(monkeypatch):
     assert any(c[1][:2] == ("workspace", "close") for c in calls)
 
 
+def test_send_types_the_prompt_once(monkeypatch):
+    """A failed `agent prompt` after submission must not type the text again into the input box."""
+    calls = []
+
+    def fake_herdr(machine, *args, timeout=60):
+        calls.append(args)
+        if args[2] == "busy":
+            return False, None, '{"error":{"code":"agent_blocked"}}'
+        if args[2] == "plain":
+            return (False, None, '{"error":{"code":"agent_not_found"}}') if args[0] == "agent" else (True, {}, None)
+        return True, {"result": {}}, None
+
+    monkeypatch.setattr(drivers, "_herdr", fake_herdr)
+    assert fleet.send_agent_input("aao-1", "hi")["ok"] is True
+    assert calls == [("agent", "prompt", "aao-1", "hi")]   # no --wait, no second copy
+    calls.clear()
+    assert fleet.send_agent_input("busy", "hi")["ok"] is False
+    assert calls == [("agent", "prompt", "busy", "hi")]
+    calls.clear()
+    assert fleet.send_agent_input("plain", "hi")["ok"] is True
+    assert calls == [("agent", "prompt", "plain", "hi"), ("pane", "send-text", "plain", "hi"),
+                     ("pane", "send-keys", "plain", "Enter")]
+
+
 def test_launch_agent_resolves_repo_and_worktree(tmp_path, monkeypatch):
     loc_file = tmp_path / "project-location.json"
     loc_file.write_text(json.dumps({
