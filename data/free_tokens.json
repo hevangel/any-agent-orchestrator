@@ -1,6 +1,6 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-11-29T15:47:29Z",
+  "updated_at": "2026-11-30T15:55:17.025Z",
   "updated_by": "ChatGPT",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
@@ -658,7 +658,7 @@
       "url": "https://hiapi.ai/en/promotions/black-friday-2026",
       "expires": "2026-11-30",
       "status": "active",
-      "verified_at": "2026-11-29",
+      "verified_at": "2026-11-30",
       "notes": "PURCHASE REQUIRED: at least one successful top-up of any amount. Nov 24–30 Pacific, daily unused tokens expire. OpenAI-compatible API; check promotion activation and overage settings before use. Exact throughput, card and retention terms unverified. Up to 70M tokens over seven days if fully used. REQUIRED header X-HiAPI-Promotion: deepseek-v41-flash-bf2026; requests without it are billed normally. Resets midnight Pacific. Official FAQ confirms 429 without charge when promotional quota exhausted; removing header enables paid calls."
     },
     {
@@ -680,7 +680,7 @@
       "url": "https://hiapi.ai/en/promotions/black-friday-2026",
       "expires": "2026-11-30",
       "status": "active",
-      "verified_at": "2026-11-29",
+      "verified_at": "2026-11-30",
       "notes": "PAID discount: media spend thresholds $50/$100/$300/$500 for 5/10/15/20%, cap $100; single top-up $50/$100/$300 for 5/8/10%, cap $50. Nov 24–30 Pacific. Card and retention terms unverified; no free video quota."
     },
     {
@@ -751,10 +751,10 @@
         "api"
       ],
       "url": "https://www.qiniu.com/ai/model/qiniu/conatus-free",
-      "expires": "2026-11-30",
+      "expires": "2026-12-31",
       "status": "active",
-      "verified_at": "2026-11-29",
-      "notes": "Identity verification required; no purchase stated for baseline, higher allowance purchase-gated. Free-only model rejects calls when quota exhausted; no paid fallback. OpenAI-compatible and Messages API. Card, regional eligibility, rate limits and retention unverified."
+      "verified_at": "2026-11-30",
+      "notes": "Identity verification required; no purchase stated for baseline, higher allowance purchase-gated. Free-only model rejects calls when quota exhausted; no paid fallback. OpenAI-compatible and Messages API. Card, regional eligibility, rate limits and retention unverified. Official model page now states Oct 24–Dec 31 23:59; extended from previously recorded Nov 30."
     },
     {
       "id": "muapi-black-friday-2026",
@@ -769,8 +769,58 @@
       "url": "https://muapi.ai/black-friday",
       "expires": "2026-11-30",
       "status": "active",
-      "verified_at": "2026-11-29",
+      "verified_at": "2026-11-30",
       "notes": "PAID inference; ends 23:59 UTC. Nano Banana Pro 4K $0.033/image, Nano Banana 2 4K $0.022/image, Wan 3.0 1080p $0.10/sec, Seedance 2.5 720p $0.27/sec. Credits never expire. Card, retention and rate limits unverified."
+    },
+    {
+      "id": "kimi-for-science-2026",
+      "provider": "Moonshot AI",
+      "offer": "Kimi for Science research API grant",
+      "kind": "promo",
+      "amount": "Up to CNY 150,000 API credits (approximately 7 billion tokens)",
+      "agent_ids": [],
+      "access": [
+        "api"
+      ],
+      "url": "https://www.kimi.com/news/kimi-for-science-program",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-11-30",
+      "notes": "First application deadline Dec 8; later rounds announced. Award subject to review for science/engineering researchers; not cash. No purchase stated; card, regional eligibility, credit expiry, rate limits, retention and paid fallback unverified."
+    },
+    {
+      "id": "hiapi-mai-image-2-7-launch",
+      "provider": "HiAPI",
+      "offer": "MAI Image 2.7 launch discount",
+      "kind": "promo",
+      "amount": "20% off",
+      "agent_ids": [],
+      "access": [
+        "api",
+        "web"
+      ],
+      "url": "https://hiapi.ai/en/promotions/mai-image-2-7-launch-8-fold",
+      "expires": "2026-12-05",
+      "status": "active",
+      "verified_at": "2026-11-30",
+      "notes": "PAID inference; automatic discount Nov 28–Dec 5 for four standard/Flash generation and editing endpoints, 1–5 reference images. Normal pricing resumes; card, rate limits, retention and stacking unverified."
+    },
+    {
+      "id": "hiapi-magi-2-launch",
+      "provider": "HiAPI",
+      "offer": "MAGI 2 video launch discount",
+      "kind": "promo",
+      "amount": "20% off",
+      "agent_ids": [],
+      "access": [
+        "api",
+        "web"
+      ],
+      "url": "https://hiapi.ai/en/promotions/magi-2-launch-8-fold",
+      "expires": "2026-12-07",
+      "status": "active",
+      "verified_at": "2026-11-30",
+      "notes": "PAID inference; automatic Nov 30–Dec 7, text/image/reference-to-video. Image-to-video $0.10064/sec promotional vs $0.1258; 4–30 seconds, optional last frame. Card, rate limits, retention and stacking unverified; normal pricing resumes."
     }
   ]
 }
