@@ -92,15 +92,25 @@ def test_schedules_cron_and_lifecycle(tmp_path, monkeypatch):
     sched_file = tmp_path / "schedules.json"
     monkeypatch.setattr(fleet, "SCHEDULES_FILE", sched_file)
 
-    nxt = fleet.next_cron_time("30 9 * * 1-5", datetime(2026, 11, 29, 8, 0, tzinfo=timezone.utc))
-    # 2026-11-29 is Sunday -> next Mon is 2026-11-30 09:30 UTC
+    nxt = fleet.next_cron_time("30 9 * * 1-5", datetime(2026, 11, 29, 8, 0, tzinfo=timezone.utc), tz=timezone.utc)
+    # 2026-11-29 is Sunday -> next Mon is 2026-11-30 09:30
     assert nxt == datetime(2026, 11, 30, 9, 30, tzinfo=timezone.utc)
+    # fields are read in the given zone: 09:30 at UTC-8 is 17:30 UTC
+    pst = timezone(timedelta(hours=-8))
+    assert fleet.next_cron_time("30 9 * * *", datetime(2026, 11, 29, 8, 0, tzinfo=timezone.utc), tz=pst) == \
+        datetime(2026, 11, 29, 17, 30, tzinfo=timezone.utc)
 
     with pytest.raises(ValueError):
         fleet.next_cron_time("bad cron")
+    with pytest.raises(ValueError):
+        fleet.create_schedule(prompt="", targets=["local:a1"], interval_minutes=5)
+    with pytest.raises(ValueError):
+        fleet.create_schedule(prompt="hi", targets=[], interval_minutes=5)
 
-    entry = fleet.create_schedule(name="Hourly", agent="claude", interval_minutes=60, prompt="Check queue")
-    assert entry["enabled"] is True
+    entry = fleet.create_schedule(prompt="Check queue", targets=["local:w8:pB", {"machine": "box", "target": "a2"}],
+                                  interval_minutes=60)
+    assert entry["enabled"] is True and entry["only_when_idle"] is False
+    assert entry["targets"] == [{"machine": "local", "target": "w8:pB"}, {"machine": "box", "target": "a2"}]
     assert len(fleet.load_schedules()) == 1
 
     paused = fleet.set_schedule_enabled(entry["id"], False)
@@ -110,15 +120,46 @@ def test_schedules_cron_and_lifecycle(tmp_path, monkeypatch):
     resumed = fleet.set_schedule_enabled(entry["id"], True)
     assert resumed["enabled"] is True
 
-    monkeypatch.setattr(fleet, "launch_agent", lambda **kw: {"ok": True, "agent_name": "aao-run-1"})
+    sent = []
+    monkeypatch.setattr(fleet, "send_agent_input", lambda target, text, machine=None, keys=False:
+                        sent.append((machine, target, text)) or {"ok": True, "error": None})
+    monkeypatch.setattr(fleet, "launch_agent", lambda **kw: pytest.fail("schedules never launch agents"))
     ran = fleet.tick_schedules(now=datetime.now(timezone.utc) + timedelta(hours=2))
-    assert len(ran) == 1
-    assert ran[0]["ok"] is True
+    assert len(ran) == 1 and ran[0]["ok"] is True
+    assert sent == [("local", "w8:pB", "Check queue"), ("box", "a2", "Check queue")]
     assert fleet.load_schedules()[0]["run_count"] == 1
-    assert fleet.load_schedules()[0]["last_agent_name"] == "aao-run-1"
+    assert fleet.load_schedules()[0]["last_status"] == "sent"
 
     assert fleet.delete_schedule(entry["id"]) is True
     assert fleet.load_schedules() == []
+
+
+def test_schedule_only_when_idle_skips_busy_agents(tmp_path, monkeypatch):
+    monkeypatch.setattr(fleet, "SCHEDULES_FILE", tmp_path / "schedules.json")
+    monkeypatch.setattr(fleet, "list_agents", lambda machine=None: {"agents": [
+        {"machine": "local", "name": "idle1", "pane_id": "p1", "status": "idle"},
+        {"machine": "local", "name": "busy1", "pane_id": "p2", "status": "working"},
+        {"machine": "local", "name": "done1", "pane_id": "p3", "status": "done"}], "errors": {}})
+    sent = []
+    monkeypatch.setattr(fleet, "send_agent_input", lambda target, text, machine=None, keys=False:
+                        sent.append(target) or {"ok": True, "error": None})
+    entry = fleet.create_schedule(prompt="go", targets=["local:idle1", "local:busy1", "local:p3", "local:gone"],
+                                  cron="0 9 * * *", only_when_idle=True)
+    res = fleet.run_schedule_now(entry["id"])
+    assert sent == ["idle1", "p3"]                       # busy and missing agents get nothing
+    by = {r["target"]: r for r in res["results"]}
+    assert by["busy1"]["skipped"] is True and by["busy1"]["status"] == "working"
+    assert by["gone"]["ok"] is False and "not running" in by["gone"]["error"]
+    assert fleet.load_schedules()[0]["last_status"] == "partial"
+
+
+def test_old_launch_schedule_reports_unsupported(tmp_path, monkeypatch):
+    monkeypatch.setattr(fleet, "SCHEDULES_FILE", tmp_path / "schedules.json")
+    fleet.save_schedules([{"id": "sched-old", "name": "old", "enabled": True, "interval_minutes": 60,
+                           "spec": {"agent": "claude"}, "next_run_at": None}])
+    monkeypatch.setattr(fleet, "launch_agent", lambda **kw: pytest.fail("must not launch"))
+    res = fleet.run_schedule_now("sched-old")
+    assert res["ok"] is False and "no longer supported" in res["error"]
 
 
 def test_cli_agents_and_schedules_and_tui_machines(tmp_path, monkeypatch, capsys):
@@ -130,7 +171,8 @@ def test_cli_agents_and_schedules_and_tui_machines(tmp_path, monkeypatch, capsys
     out = json.loads(capsys.readouterr().out)
     assert out["agents"][0]["name"] == "a1"
 
-    assert cli.main(["schedules", "add", "--name", "Nightly", "--agent", "codex", "--every", "120", "--json"]) == 0
+    assert cli.main(["schedules", "add", "--prompt", "Nightly check", "--to", "local:a1", "--every", "120",
+                     "--only-when-idle", "--json"]) == 0
     created = json.loads(capsys.readouterr().out)["schedule"]
     assert cli.main(["schedules", "pause", created["id"]]) == 0
     capsys.readouterr()

@@ -1,4 +1,4 @@
-"""Live herdr agent control, interactive launching, and scheduled runs."""
+"""Live herdr agent control, interactive launching, and scheduled prompts into running agents."""
 
 from __future__ import annotations
 
@@ -251,8 +251,11 @@ def _parse_cron_field(expr, lo, hi):
     return vals
 
 
-def next_cron_time(cron_expr, after=None):
-    """Compute the next UTC datetime matching a 5-field cron expression."""
+def next_cron_time(cron_expr, after=None, tz=None):
+    """Next time matching a 5-field cron expression (min hour dom mon dow), as a UTC datetime.
+
+    The fields are read in `tz`, by default this computer's local time zone (DST included).
+    """
     fields = cron_expr.strip().split()
     if len(fields) != 5:
         raise ValueError("cron expression must have 5 fields: min hour dom mon dow")
@@ -267,9 +270,11 @@ def next_cron_time(cron_expr, after=None):
     cur = (after or _now()).astimezone(timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=1)
     limit = cur + timedelta(days=366)
     while cur < limit:
+        local = cur.astimezone(tz) if tz else cur.astimezone()
         # Python weekday(): Mon=0..Sun=6 -> cron Sun=0, Mon=1..Sat=6
-        cron_dow = (cur.weekday() + 1) % 7
-        if cur.month in mons and cur.day in doms and cron_dow in dows and cur.hour in hours and cur.minute in mins:
+        cron_dow = (local.weekday() + 1) % 7
+        if (local.month in mons and local.day in doms and cron_dow in dows
+                and local.hour in hours and local.minute in mins):
             return cur
         cur += timedelta(minutes=1)
     raise ValueError(f"no matching time within 1 year for {cron_expr!r}")
@@ -294,44 +299,58 @@ def save_schedules(schedules, path=None):
     write_json(path or SCHEDULES_FILE, {"schema": SCHEDULES_SCHEMA, "schedules": schedules})
 
 
-def create_schedule(name, agent, machine="local", interval_minutes=None, cron=None,
-                    cwd=None, repo=None, worktree_branch=None, account=None,
-                    prompt=None, issue=None, permission=None, model=None, path=None):
+IDLE_STATES = {"idle", "done"}   # herdr agent_status values that mean "waiting for a prompt"
+
+
+def _normalize_targets(targets):
+    """`machine:target` strings or {machine, target} objects -> [{machine, target}]."""
+    found = []
+    for item in targets or []:
+        if isinstance(item, str):
+            machine, sep, target = item.partition(":")
+            if not sep:
+                machine, target = "local", item
+        else:
+            machine, target = item.get("machine"), item.get("target")
+        target = (target or "").strip()
+        if target:
+            found.append({"machine": (machine or "local").strip() or "local", "target": target})
+    return found
+
+
+def create_schedule(prompt, targets, interval_minutes=None, cron=None, only_when_idle=False, name=None, path=None):
+    """A recurring prompt sent into running herdr agents. It never launches a new agent."""
+    prompt = (prompt or "").strip()
+    if not prompt:
+        raise ValueError("a prompt is required")
+    targets = _normalize_targets(targets)
+    if not targets:
+        raise ValueError("select at least one running agent")
+    cron = (cron or "").strip() or None
     if not cron and not interval_minutes:
-        raise ValueError("specify either interval_minutes or cron")
+        raise ValueError("specify either every N minutes or a cron expression")
     if cron:
         next_cron_time(cron)
-    if interval_minutes is not None and int(interval_minutes) <= 0:
+    elif int(interval_minutes) <= 0:
         raise ValueError("interval_minutes must be > 0")
-    meta = config.catalog().get(agent)
-    if not meta or not meta.get("herdr_kind"):
-        raise ValueError(f"{agent} has no herdr_kind in agents.json")
 
     now = _now()
+    who = ", ".join(f"{t['machine']}:{t['target']}" for t in targets[:3]) + (" ..." if len(targets) > 3 else "")
     entry = {
         "id": f"sched-{uuid.uuid4().hex[:8]}",
-        "name": name or f"{agent} on {machine or 'local'}",
+        "name": (name or "").strip() or f"{prompt[:40]} -> {who}",
         "enabled": True,
-        "interval_minutes": int(interval_minutes) if interval_minutes else None,
-        "cron": cron.strip() if cron else None,
-        "spec": {
-            "agent": agent,
-            "machine": machine or "local",
-            "cwd": cwd,
-            "repo": repo,
-            "worktree_branch": worktree_branch,
-            "account": account,
-            "prompt": prompt,
-            "issue": issue,
-            "permission": permission,
-            "model": model,
-        },
+        "interval_minutes": None if cron else int(interval_minutes),
+        "cron": cron,
+        "only_when_idle": bool(only_when_idle),
+        "prompt": prompt,
+        "targets": targets,
         "created_at": now.isoformat(),
         "next_run_at": None,
         "last_run_at": None,
         "last_status": None,
         "last_error": None,
-        "last_agent_name": None,
+        "last_results": [],
         "run_count": 0,
     }
     entry["next_run_at"] = _compute_next_run(entry, now)
@@ -362,21 +381,57 @@ def delete_schedule(schedule_id, path=None):
     return True
 
 
+def _agent_statuses(machines_needed):
+    """{(machine, name-or-pane): status} for the running agents on the given machines."""
+    statuses = {}
+    for machine in sorted(machines_needed):
+        for a in list_agents(machine).get("agents") or []:
+            for key in (a.get("name"), a.get("pane_id")):
+                if key:
+                    statuses[(machine, key)] = a.get("status") or "unknown"
+    return statuses
+
+
 def _execute_schedule(s):
     now = _now()
     s["last_run_at"] = now.isoformat()
     s["next_run_at"] = _compute_next_run(s, now)
     s["run_count"] = int(s.get("run_count") or 0) + 1
-    try:
-        res = launch_agent(**{k: v for k, v in (s.get("spec") or {}).items() if v is not None})
-        s["last_status"] = "launched"
-        s["last_error"] = None
-        s["last_agent_name"] = res.get("agent_name")
-        return {"ok": True, "result": res, "schedule": s}
-    except Exception as exc:
-        s["last_status"] = "error"
-        s["last_error"] = str(exc)
-        return {"ok": False, "error": str(exc), "schedule": s}
+    if not s.get("targets"):
+        s["last_status"], s["last_results"] = "error", []
+        s["last_error"] = ("this schedule launches a new agent, which is no longer supported; "
+                           "delete it and schedule a prompt into running agents instead")
+        return {"ok": False, "error": s["last_error"], "results": [], "schedule": s}
+    idle_only = bool(s.get("only_when_idle"))
+    statuses = _agent_statuses({t["machine"] for t in s["targets"]}) if idle_only else {}
+    results = []
+    for t in s["targets"]:
+        row = {"machine": t["machine"], "target": t["target"]}
+        if idle_only:
+            status = statuses.get((t["machine"], t["target"]))
+            if status is None:
+                results.append({**row, "ok": False, "skipped": False, "error": "agent is not running"})
+                continue
+            if status not in IDLE_STATES:
+                results.append({**row, "ok": True, "skipped": True, "status": status})
+                continue
+        res = send_agent_input(t["target"], s.get("prompt") or "", machine=t["machine"])
+        results.append({**row, "ok": res["ok"], "skipped": False, "error": res.get("error")})
+    sent = sum(1 for r in results if r["ok"] and not r["skipped"])
+    skipped = sum(1 for r in results if r["skipped"])
+    failed = [r for r in results if not r["ok"]]
+    if failed and not sent:
+        status = "error"
+    elif failed or (sent and skipped):
+        status = "partial"
+    elif skipped:
+        status = "skipped (busy)"
+    else:
+        status = "sent"
+    s["last_status"] = status
+    s["last_error"] = "; ".join(f"{r['machine']}:{r['target']}: {r.get('error') or 'failed'}" for r in failed) or None
+    s["last_results"] = results
+    return {"ok": not failed, "error": s["last_error"], "results": results, "schedule": s}
 
 
 def run_schedule_now(schedule_id, path=None):

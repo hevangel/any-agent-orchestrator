@@ -147,18 +147,17 @@ def cmd_schedules(args):
             print(json.dumps({"schedules": rows}, indent=2))
             return 0
         for s in rows:
-            sp = s.get("spec") or {}
             cadence = f"cron {s['cron']}" if s.get("cron") else f"every {s.get('interval_minutes')}m"
             state = "active" if s.get("enabled") else "paused"
-            print(f"{s['id']}  {state:6}  {cadence:18}  {sp.get('machine', 'local')}/{sp.get('agent')}  next={s.get('next_run_at') or '-'}  {s['name']}")
+            idle = " idle-only" if s.get("only_when_idle") else ""
+            to = ",".join(f"{t['machine']}:{t['target']}" for t in s.get("targets") or []) or "(launch: unsupported)"
+            print(f"{s['id']}  {state:6}  {cadence:18}{idle}  {to}  next={s.get('next_run_at') or '-'}  {s['name']}")
         return 0
     if args.op == "add":
         try:
             entry = fleet.create_schedule(
-                name=args.name, agent=args.agent, machine=args.machine,
-                interval_minutes=args.every, cron=args.cron, cwd=args.cwd, repo=args.repo,
-                worktree_branch=args.branch, account=args.account, prompt=args.prompt,
-                issue=args.issue, permission=args.permission, model=args.model,
+                prompt=args.prompt, targets=args.to, interval_minutes=args.every, cron=args.cron,
+                only_when_idle=args.only_when_idle, name=args.name,
             )
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
@@ -182,7 +181,8 @@ def cmd_schedules(args):
         except KeyError as exc:
             print(str(exc), file=sys.stderr)
             return 1
-        print(json.dumps(res, indent=2) if args.json else ("launched" if res["ok"] else res["error"]))
+        print(json.dumps(res, indent=2) if args.json else
+              (res["schedule"]["last_status"] if res["ok"] else res["error"]))
         return 0 if res["ok"] else 1
     if args.op == "delete":
         try:
@@ -1534,23 +1534,17 @@ def main(argv=None):
     o.add_argument("--name", help="custom herdr agent/workspace label")
     p.set_defaults(func=cmd_agents)
 
-    p = sub.add_parser("schedules", help="manage recurring and timed agent runs", parents=[json_flag])
+    p = sub.add_parser("schedules", help="recurring prompts sent into running herdr agents", parents=[json_flag])
     ops = p.add_subparsers(dest="op", required=True)
-    ops.add_parser("list", help="list scheduled runs", parents=[json_flag])
-    o = ops.add_parser("add", help="create a scheduled agent run", parents=[json_flag])
-    o.add_argument("--name", required=True)
-    o.add_argument("--agent", required=True)
-    o.add_argument("--machine", default="local")
+    ops.add_parser("list", help="list scheduled prompts", parents=[json_flag])
+    o = ops.add_parser("add", help="schedule a prompt into running agents (never launches one)", parents=[json_flag])
+    o.add_argument("--prompt", required=True)
+    o.add_argument("--to", action="append", required=True, metavar="MACHINE:AGENT",
+                   help="running agent to send to, by herdr name or pane (local:w8:pB); repeat for several")
     o.add_argument("--every", type=int, help="interval in minutes")
-    o.add_argument("--cron", help="5-field UTC cron expression")
-    o.add_argument("--repo")
-    o.add_argument("--cwd")
-    o.add_argument("--branch")
-    o.add_argument("--account")
-    o.add_argument("--issue")
-    o.add_argument("--prompt")
-    o.add_argument("--permission", choices=["auto", "yolo"])
-    o.add_argument("--model")
+    o.add_argument("--cron", help="5-field cron expression in this computer's local time")
+    o.add_argument("--only-when-idle", action="store_true", help="skip an agent that is busy at that moment")
+    o.add_argument("--name")
     ops.add_parser("pause", help="pause a schedule", parents=[json_flag]).add_argument("id")
     ops.add_parser("resume", help="resume a paused schedule", parents=[json_flag]).add_argument("id")
     ops.add_parser("run", help="run a schedule immediately", parents=[json_flag]).add_argument("id")

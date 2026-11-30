@@ -22,14 +22,14 @@ uv run aao serve                                   # web GUI at http://127.0.0.1
 uv run aao tui [--tab projects|agents|machines|quotas|usage|free|prices] [--no-refresh]   # terminal TUI
 ```
 
-In TUI mode, press `1`–`7` to switch tabs, `l` to launch a new agent into `herdr`, `a` to inspect/control running agents, `s` to manage scheduled runs, `r` to refresh, `d` to cycle the usage range (`7d` / `30d` / `90d`), `t` to toggle dark/light theme, and `q` to quit.
+In TUI mode, press `1`–`7` to switch tabs, `l` to launch a new agent into `herdr`, `a` to inspect/control running agents, `s` to schedule prompts into running agents, `r` to refresh, `d` to cycle the usage range (`7d` / `30d` / `90d`), `t` to toggle dark/light theme, and `q` to quit.
 
 From the CLI directly:
 
 ```bash
 uv run aao collect [machines|quotas|usage] [--json]   # run collectors and print summary or JSON
 uv run aao agents list|read|send|stop|launch          # live herdr agent control & launching
-uv run aao schedules list|add|pause|resume|run|delete # recurring & cron-based agent runs
+uv run aao schedules list|add|pause|resume|run|delete # send a prompt into running agents every N minutes or on a cron schedule
 uv run aao projects list|validate|status <id>         # inspect managed projects and GitHub Project status
 uv run aao prices validate|lookup <model>             # query API prices (also: aao prices plans list)
 uv run aao free-tokens validate                       # validate free-token offers

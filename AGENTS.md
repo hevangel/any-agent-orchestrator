@@ -111,7 +111,7 @@ uv run aao projects setup <id> [--dry-run]          # create/complete the GitHub
 uv run aao serve                          # dashboard at http://127.0.0.1:8765/ + background collectors & schedules
 uv run aao tui [--tab projects|agents|machines|quotas|usage|free|prices] [--no-refresh]   # terminal dashboard (Textual TUI)
 uv run aao agents list|read|send|stop|launch   # live herdr agent control & launching across local/SSH machines
-uv run aao schedules list|add|pause|resume|run|delete|tick   # recurring & cron-based agent runs (state/schedules.json)
+uv run aao schedules list|add|pause|resume|run|delete|tick   # recurring prompts into running agents: add --prompt .. --to machine:agent (--every N | --cron "0 9 * * 1-5") [--only-when-idle]; never launches (state/schedules.json)
 uv run aao collect [machines|quotas|usage]   # one collector, summary to stdout (--json for the document)
 uv run aao prices update [--dry-run]      # parse official pricing pages into data/api_prices.json (no LLM)
 uv run aao prices plans update [--dry-run] | list | validate   # subscription plan prices into data/plan_prices.json (no LLM)

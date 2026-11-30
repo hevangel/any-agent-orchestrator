@@ -186,19 +186,12 @@ class Handler(SimpleHTTPRequestHandler):
                 ))
             if url.path == "/api/schedules":
                 entry = fleet.create_schedule(
-                    name=body.get("name") or "",
-                    agent=body.get("agent"),
-                    machine=body.get("machine") or "local",
+                    prompt=body.get("prompt") or "",
+                    targets=body.get("targets") or [],
                     interval_minutes=body.get("interval_minutes"),
                     cron=body.get("cron") or None,
-                    cwd=body.get("cwd") or None,
-                    repo=body.get("repo") or None,
-                    worktree_branch=body.get("worktree_branch") or None,
-                    account=body.get("account") or None,
-                    prompt=body.get("prompt") or None,
-                    issue=body.get("issue") or None,
-                    permission=body.get("permission") or None,
-                    model=body.get("model") or None,
+                    only_when_idle=bool(body.get("only_when_idle")),
+                    name=body.get("name") or None,
                 )
                 return self._json({"ok": True, "schedule": entry})
             if url.path == "/api/schedules/toggle":

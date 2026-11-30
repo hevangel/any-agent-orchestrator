@@ -13,7 +13,8 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Footer, Header, Input, Label, Select, SelectionList, Static, TabbedContent, TabPane
+from textual.widgets import (Button, Footer, Header, Input, Label, Select, SelectionList, Static, Switch, TabbedContent,
+                             TabPane)
 
 from orchestrator import fleet, server
 from orchestrator.collect import COLLECTORS
@@ -22,7 +23,7 @@ from orchestrator.state import read_json
 
 TAB_ORDER = [
     ("projects", "Projects"),
-    ("agents", "Agents & schedules"),
+    ("agents", "Agents"),
     ("machines", "Machines"),
     ("quotas", "Quotas"),
     ("usage", "Tokens & cost"),
@@ -262,21 +263,22 @@ def render_agents_renderables(live_agents=None, schedules=None):
         out.append(Text.from_markup("[red]Live query errors:[/] " + "; ".join(f"{escape(k)}: {escape(str(v))}" for k, v in live["errors"].items())))
 
     sched_list = schedules or []
-    sched_tbl = Table(title=f"Scheduled runs ({len(sched_list)})  [s: manage schedules]", expand=True, border_style="dim")
-    for col in ("ID", "Name", "Cadence", "Target", "State", "Next run", "Last"):
+    sched_tbl = Table(title=f"Scheduled prompts ({len(sched_list)})  [s: manage schedules]", expand=True, border_style="dim")
+    for col in ("ID", "Name", "Cadence", "Agents", "State", "Next run", "Last"):
         sched_tbl.add_column(col)
     for s in sched_list:
-        sp = s.get("spec") or {}
         cadence = f"cron {s['cron']}" if s.get("cron") else f"every {s.get('interval_minutes')}m"
+        if s.get("only_when_idle"):
+            cadence += " · idle only"
         sched_tbl.add_row(
             str(s.get("id") or ""), str(s.get("name") or ""), cadence,
-            f"{sp.get('machine', 'local')}/{sp.get('agent')}",
+            ", ".join(f"{t.get('machine')}:{t.get('target')}" for t in s.get("targets") or []) or "—",
             "active" if s.get("enabled") else "paused",
             str(s.get("next_run_at") or "—")[:16].replace("T", " "),
             str(s.get("last_status") or "never"),
         )
     if not sched_list:
-        sched_tbl.add_row("—", "no scheduled runs", "", "", "", "", "")
+        sched_tbl.add_row("—", "no scheduled prompts", "", "", "", "", "")
     out.extend([Text(""), sched_tbl])
     return out
 
@@ -576,23 +578,24 @@ class AgentControlModal(_ModalBase):
 
 
 class ScheduleModal(_ModalBase):
-    def __init__(self, options):
+    def __init__(self, live_agents):
         super().__init__()
-        self.options = options
+        self.live_agents = live_agents or []
 
     def compose(self) -> ComposeResult:
-        ms = [(m, m) for m in (self.options.get("machines") or ["local"])]
-        ags = [(a["id"], a["id"]) for a in (self.options.get("agents") or [])]
-        rps = [("(none)", ""), *[(r["repo"], r["repo"]) for r in (self.options.get("repos") or [])]]
+        choices = [(f"{a.get('machine')}: {a.get('name') or a.get('pane_id')} [{a.get('status')}]",
+                    f"{a.get('machine')}\0{a.get('name') or a.get('pane_id')}")
+                   for a in self.live_agents]
         with VerticalScroll(classes="modal-box"):
-            yield Label("[bold]Scheduled runs[/]")
-            yield Input(placeholder="Schedule name", id="s-name")
-            yield Select(ms, value="local", id="s-machine")
-            yield Select(ags, value=ags[0][1] if ags else Select.BLANK, id="s-agent")
-            yield Select(rps, value="", id="s-repo")
-            yield Input(placeholder="Interval minutes (e.g. 60)", id="s-every")
-            yield Input(placeholder="Or 5-field UTC cron (e.g. 0 9 * * 1-5)", id="s-cron")
+            yield Label("[bold]Scheduled prompts[/] [dim](sent into the checked running agents; never launches one)[/]")
+            yield SelectionList(*choices, id="s-agents")
             yield Input(placeholder="Prompt", id="s-prompt")
+            yield Input(placeholder="Every N minutes (e.g. 60)", id="s-every")
+            yield Input(placeholder="Or cron in local time: min hour day month weekday (e.g. 0 9 * * 1-5)", id="s-cron")
+            with Horizontal(classes="modal-row"):
+                yield Switch(value=False, id="s-idle")
+                yield Label("Run only when idle")
+            yield Input(placeholder="Name (optional)", id="s-name")
             yield Input(placeholder="Existing schedule ID for pause/resume/run/delete", id="s-id")
             yield Static("", id="s-msg")
             with Horizontal(classes="modal-row"):
@@ -613,14 +616,14 @@ class ScheduleModal(_ModalBase):
         try:
             if bid == "s-add":
                 every = self.query_one("#s-every", Input).value.strip()
+                checked = self.query_one("#s-agents", SelectionList).selected
                 e = fleet.create_schedule(
-                    name=self.query_one("#s-name", Input).value.strip(),
-                    agent=self.query_one("#s-agent", Select).value,
-                    machine=self.query_one("#s-machine", Select).value or "local",
-                    repo=self.query_one("#s-repo", Select).value or None,
+                    prompt=self.query_one("#s-prompt", Input).value,
+                    targets=[{"machine": v.split("\0", 1)[0], "target": v.split("\0", 1)[1]} for v in checked],
                     interval_minutes=int(every) if every else None,
                     cron=self.query_one("#s-cron", Input).value.strip() or None,
-                    prompt=self.query_one("#s-prompt", Input).value.strip() or None,
+                    only_when_idle=self.query_one("#s-idle", Switch).value,
+                    name=self.query_one("#s-name", Input).value.strip() or None,
                 )
                 msg.update(f"Created {e['id']}")
             elif bid == "s-run":
@@ -734,7 +737,7 @@ class DashboardTUI(App):
         self.push_screen(AgentControlModal(fleet.list_agents().get("agents")), lambda _: self.reload_views())
 
     def action_schedule_modal(self) -> None:
-        self.push_screen(ScheduleModal(fleet.launch_options()), lambda _: self.reload_views())
+        self.push_screen(ScheduleModal(fleet.list_agents().get("agents")), lambda _: self.reload_views())
 
     def action_cycle_range(self) -> None:
         self.range_days = {7: 30, 30: 90, 90: 7}[self.range_days]
