@@ -1115,9 +1115,11 @@ function renderPrices(data) {
 /* -------------------------------------------------------------------- boot */
 const RENDER = { projects: renderProjects, agents: renderAgents, machines: renderMachines, quotas: renderQuotas, usage: renderUsage, "free-tokens": renderFree, prices: renderPrices };
 async function load() {
-  const keys = Object.keys(RENDER);
-  const results = await Promise.all(keys.map(api));
-  Object.values(RENDER).forEach((fn, i) => fn(results[i]));
+  // Draw each tab as soon as its own data arrives: snapshot tabs answer in milliseconds, while the
+  // Agents tab asks every herdr machine live over SSH and takes seconds.
+  if (!agentsBundle && !$("#tab-agents").childElementCount)
+    $("#tab-agents").replaceChildren(h("p", { class: "meta" }, "Asking herdr for running agents on every machine…"));
+  await Promise.all(Object.entries(RENDER).map(async ([name, fn]) => fn(await api(name))));
   $("#updated").textContent = "Updated " + new Date().toLocaleTimeString() + " · auto-refresh every 30 s";
 }
 document.querySelectorAll("nav [data-tab]").forEach(b => b.addEventListener("click", () => {

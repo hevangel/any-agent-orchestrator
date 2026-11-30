@@ -25,12 +25,15 @@ def _machine_arg(machine):
 
 def list_agents(machine=None):
     """Query live running herdr agents on one machine or across local + all SSH machines."""
+    from concurrent.futures import ThreadPoolExecutor
+
     targets = [machine] if machine else ["local", *[m["label"] for m in machines.herdr_machines()[0] if m.get("label")]]
+    # Each remote answers in 1-3 s over SSH; ask them all at once so the slowest one sets the wait.
+    with ThreadPoolExecutor(max_workers=max(1, min(16, len(targets)))) as pool:
+        answers = list(pool.map(lambda label: drivers._herdr(_machine_arg(label), "agent", "list", timeout=20), targets))
     rows = []
     errors = {}
-    for label in targets:
-        m_arg = _machine_arg(label)
-        ok, data, err = drivers._herdr(m_arg, "agent", "list", timeout=20)
+    for label, (ok, data, err) in zip(targets, answers):
         if not ok:
             errors[label] = err or "herdr agent list failed"
             continue
