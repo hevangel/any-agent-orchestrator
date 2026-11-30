@@ -219,6 +219,9 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
+# Orchestrator user configuration (template: example_config.json)
+/config.json
+
 # Orchestrator scratch and browser profiles
 temp/
 .playwright-cli/

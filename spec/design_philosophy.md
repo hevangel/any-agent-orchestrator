@@ -2,7 +2,7 @@
 
 The principles behind any-agent-orchestrator. When a design choice is unclear, choose the option that fits these; when a spec conflicts with them, raise it in an issue.
 
-1. **Avoid vendor lock-in.** No lab, cloud, agent harness or storage service is required. Every integration has an alternative: herdr, web or desktop for agents; this computer, SSH machines or lab-hosted clouds for compute; Dropbox or Box for the mailbox. Adding or dropping a vendor is a catalog entry (`agents.json`, `.env`), not a redesign.
+1. **Avoid vendor lock-in.** No lab, cloud, agent harness or storage service is required. Every integration has an alternative: herdr, web or desktop for agents; this computer, SSH machines or lab-hosted clouds for compute; Dropbox or Box for the mailbox. Adding or dropping a vendor is a catalog entry (`agents.json`) or a setting (`config.json`), not a redesign.
 
 2. **LLMs are fungible.** A model is chosen for the best trade-off between token cost and intelligence for the task in hand, not out of loyalty to a vendor. Routing uses measured data — quotas, usage, API-equivalent cost, free-token offers — and the Agent field names the harness, never a model family.
 

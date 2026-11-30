@@ -660,7 +660,7 @@ function nextResets(accounts) {
         : left == null && w.remaining != null && w.limit == null ? h("span", {}, h("b", {}, w.label || fmtInt(w.remaining)), " left")
         // One subscription behind several providers (Google AI: Gemini, Flow, Antigravity) is valued once.
         : pp?.included_in ? h("span", {}, `Included in ${PLAN_VENDORS[pp.vendor] || pp.vendor} ${pp.plan}, valued on ${PROVIDER_NAMES[pp.included_in] || pp.included_in}`)
-        : price == null ? h("span", {}, a.plan ? `No price for plan ${a.plan} in data/plan_prices.json` : "Plan unknown: set the .env account PLAN")
+        : price == null ? h("span", {}, a.plan ? `No price for plan ${a.plan} in data/plan_prices.json` : "Plan unknown: set the account plan in config.json")
         : price === 0 ? h("span", {}, "Free plan, no subscription value")
         : left == null ? h("span", {}, `Plan worth ${fmtMoney(weekly, cur)} a week`)
         : h("span", {}, h("b", {}, "≈ " + fmtMoney(weekly * left / 100, cur)), ` of ${fmtMoney(weekly, cur)}/week still unused`);

@@ -59,7 +59,7 @@ def in_force(table, vendor, plan, day=None):
 def attach(accounts, table=None, plans_by_agent=None, day=None):
     """Set `plan_price` on each quota account whose plan has an entry.
 
-    The plan comes from the account row, else from the .env account PLAN of that agent
+    The plan comes from the account row, else from the config.json account plan of that agent
     (`plans_by_agent`), else from another row of the same vendor (Antigravity has no plan of its own
     and runs on the Google AI plan Gemini reports). A plan literally named Free costs 0 without an
     entry. The first account of a vendor carries the price; later ones get `included_in` instead."""

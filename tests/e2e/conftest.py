@@ -1,4 +1,4 @@
-"""End-to-end test matrix, built from `.env` (see .env.example, section "End-to-end tests").
+"""End-to-end test matrix, built from config.json (section "e2e"; template example_config.json).
 
 These tests send real prompts to real agents and spend a few hundred tokens per case on your
 subscriptions, so they only run when selected: `uv run pytest -m e2e`.

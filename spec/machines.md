@@ -5,17 +5,17 @@ Three classes, collected by `src/orchestrator/machines.py` and shown on the dash
 | Class | What it is | Resources | Agents | Dispatch |
 | --- | --- | --- | --- | --- |
 | `local` | this computer | probe in-process (psutil) | `herdr agent list` | `herdr pane split` / `herdr agent start` |
-| `ssh` | a machine saved in herdr, or a host in `.env` `AAO_HOSTS` | stdlib probe piped over SSH | `herdr --machine <label> agent list` (herdr machines only) | `herdr --machine <label> ...` |
+| `ssh` | a machine saved in herdr, or a `hosts` entry in `config.json` | stdlib probe piped over SSH | `herdr --machine <label> agent list` (herdr machines only) | `herdr --machine <label> ...` |
 | `cloud` | an agent hosted by an AI lab | none (not ours to measure) | the provider's task list | the provider's CLI or API |
 
-## SSH machines (herdr and `.env`)
+## SSH machines (herdr and `config.json`)
 
 Remote machines come from two places, merged by `machines.ssh_machines()`:
 
 1. **herdr**: `herdr machine list --json` gives each saved machine's `label` and SSH `target`. Add one with `herdr machine add <ssh-target>`, check with `herdr machine status`. herdr needs its own matching build at `~/.local/bin/herdr` on the remote; without an interactive terminal `herdr machine add` will not install it, so install that build first (the `preview.json` / `latest.json` asset on herdr.dev, checksum-verified) and then add the machine.
-2. **`.env`**: every `AAO_HOSTS` label, with `AAO_HOST_<label>_SSH` as the target. A host whose SSH target or label matches a herdr machine is shown once, as the herdr machine. Others are probed over SSH too.
+2. **`config.json`**: every `hosts.<label>` entry, with its `ssh` value as the target ([config.md](config.md)). A host whose SSH target or label matches a herdr machine is shown once, as the herdr machine. Others are probed over SSH too.
 
-Each `ssh` machine carries `herdr_supported`: true for herdr machines and for `.env` hosts with `AAO_HOST_<label>_HERDR` set, false otherwise. Only supported machines are asked for herdr agents; the dashboard and TUI tag each SSH card `herdr` or `no herdr`. Use a `.env`-only host for a machine herdr cannot run on (herdr has no FreeBSD build, for example), so its CPU, RAM and disks still appear.
+Each `ssh` machine carries `herdr_supported`: true for herdr machines and for `config.json` hosts that set `herdr`, false otherwise. Only supported machines are asked for herdr agents; the dashboard and TUI tag each SSH card `herdr` or `no herdr`. List a machine herdr cannot run on (herdr has no FreeBSD build, for example) in `config.json` without `herdr`, so its CPU, RAM and disks still appear.
 
 - Every herdr command takes `--machine <label>`; the remote herdr server runs there, and herdr does not need to be on the remote's non-interactive PATH.
 - Resource and usage collection use plain `ssh -o BatchMode=yes <target> python3 -` with the probe/scanner source on stdin, so the remote needs only Python 3 and key-based SSH, nothing installed.
@@ -36,7 +36,7 @@ All herdr control is a deterministic procedure in `src/orchestrator/drivers.py`:
 
 ## Accounts: several logins per CLI
 
-`.env` lists every subscription and API key (`AAO_ACCOUNTS`, then `AAO_ACCOUNT_<id>_*`: agent, plan, tier, home, hosts, priority, monthly cost). Each CLI's way of switching accounts is recorded in `agents.json` under `account`:
+`config.json` `accounts` lists every subscription and API-key account (agent, plan, tier, home, secret_env, hosts, priority, monthly cost; [config.md](config.md)). An API-key account names the environment variable holding its key; the key itself never goes in the file. Each CLI's way of switching accounts is recorded in `agents.json` under `account`:
 
 | Mechanism | CLIs | How |
 | --- | --- | --- |

@@ -1,10 +1,10 @@
 """Machines the orchestrator can run agents on, in three classes.
 
 local  this computer: resources via the probe in-process, agents via `herdr agent list`.
-ssh    machines saved in herdr (`herdr machine list --json`) and hosts listed in `.env`
-       (`AAO_HOSTS`): resources by piping the stdlib probe over SSH; agents via
+ssh    machines saved in herdr (`herdr machine list --json`) and the `hosts` in config.json:
+       resources by piping the stdlib probe over SSH; agents via
        `herdr --machine <label> agent list` only when the machine supports herdr
-       (`herdr_supported`: saved in herdr, or `AAO_HOST_<label>_HERDR` is set).
+       (`herdr_supported`: saved in herdr, or the host sets `herdr`).
 cloud  agents hosted by an AI lab (Codex cloud, Copilot coding agent, Claude Code cloud
        sessions, Cursor cloud agents). No CPU/RAM to measure: we track their tasks.
 """
@@ -82,7 +82,7 @@ def herdr_machines():
 
 
 def env_machines():
-    """SSH hosts listed in `.env` (`AAO_HOSTS`): probed over SSH, herdr only when `_HERDR` is set."""
+    """config.json `hosts`: probed over SSH, herdr only when the host sets `herdr`."""
     from orchestrator.config import hosts
 
     return [{"id": f"env:{h.label}", "label": h.label, "target": h.ssh or h.label,
@@ -90,7 +90,7 @@ def env_machines():
 
 
 def ssh_machines():
-    """Every SSH machine to probe: herdr's saved machines first, then `.env` hosts not already covered.
+    """Every SSH machine to probe: herdr's saved machines first, then config.json hosts not already covered.
 
     A host is covered when its SSH target (or label) matches a herdr machine, so it is probed once.
     """
@@ -109,7 +109,9 @@ def ssh_machines():
 # ------------------------------------------------------------- local / ssh
 
 def collect_local():
-    return {"id": "local", "label": os.environ.get("AAO_LOCAL_LABEL") or probe.socket.gethostname(),
+    from orchestrator.config import Settings
+
+    return {"id": "local", "label": Settings().get("AAO_LOCAL_LABEL") or probe.socket.gethostname(),
             "class": "local", "status": "online", "herdr_supported": True, "host": probe.collect(),
             "herdr": herdr_agents()}
 

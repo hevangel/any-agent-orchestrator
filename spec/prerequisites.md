@@ -45,7 +45,7 @@ playwright-cli uses the installed Chrome rather than bundled Chromium, because G
 | macOS | `test -d "/Applications/Google Chrome.app"` | `brew install --cask google-chrome` |
 | Linux | `google-chrome --version` | Google's `.deb`/`.rpm` from google.com/chrome (needs `sudo`: ask the human) |
 
-Keep `AAO_WEB_BROWSER=chrome` in `.env` (it is the default in `.env.example`).
+Keep `"web": {"browser": "chrome"}` in `config.json` (`aao config init` and `example_config.json` set it).
 
 ### herdr
 

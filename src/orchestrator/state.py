@@ -6,7 +6,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = ROOT / "data"                                   # committed: prices, free tokens
-STATE_DIR = Path(os.environ.get("AAO_STATE_DIR") or ROOT / "state")   # gitignored: collected snapshots
+# gitignored user configuration (template: example_config.json); AAO_CONFIG points elsewhere
+CONFIG_PATH = Path(os.path.expanduser(os.environ.get("AAO_CONFIG") or ROOT / "config.json"))
+
+
+def _configured_state_dir():
+    try:
+        value = json.loads(CONFIG_PATH.read_text(encoding="utf-8")).get("state_dir")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return os.path.expanduser(value) if isinstance(value, str) and value else None
+
+
+STATE_DIR = Path(os.environ.get("AAO_STATE_DIR") or _configured_state_dir() or ROOT / "state")   # gitignored: snapshots
 DASHBOARD_DIR = ROOT / "dashboard"
 
 
