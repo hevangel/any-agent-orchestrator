@@ -220,3 +220,42 @@ def test_send_agents_input_multi_and_cli(monkeypatch, capsys):
     cli_res = json.loads(capsys.readouterr().out)
     assert cli_res["ok"] is True
     assert len(cli_res["results"]) == 2
+
+
+def test_open_cloud_session_reuses_or_creates_the_cloud_workspace(monkeypatch):
+    calls, started = [], []
+
+    def fake_herdr(machine, *args, timeout=60):
+        calls.append(args)
+        if args[:2] == ("workspace", "list"):
+            return True, {"result": {"workspaces": [{"label": "aao", "workspace_id": "wB"}] + (
+                [{"label": "cloud", "workspace_id": "wC"}] if have_cloud else [])}}, None
+        if args[:2] == ("workspace", "create"):
+            return True, {"result": {"workspace": {"workspace_id": "wC"}, "tab": {"tab_id": "wC:t1"},
+                                     "root_pane": {"pane_id": "wC:p1"}}}, None
+        if args[:2] == ("tab", "create"):
+            return True, {"result": {"tab": {"tab_id": "wC:t2"}, "root_pane": {"pane_id": "wC:p2"}}}, None
+        return True, {}, None
+
+    monkeypatch.setattr(drivers, "_herdr", fake_herdr)
+    monkeypatch.setattr(drivers, "start_interactive", lambda cli, machine, pane, args, name=None, trust_folders=True:
+                        started.append((cli, pane, args, name)) or (name, None, "", []))
+    real_settings = fleet.config.Settings
+    monkeypatch.setattr(fleet.config, "Settings", lambda: real_settings(env={}))
+
+    have_cloud = False
+    res = fleet.open_cloud_session("kiro", "05762b6c-bf37-439b-8ea5-23fa9a3b183e", title="Remote session")
+    assert res["workspace_id"] == "wC" and res["pane_id"] == "wC:p1"
+    assert any(c[:2] == ("workspace", "create") and "cloud" in c for c in calls)
+    assert ("tab", "rename", "wC:t1", "Remote session") in calls
+    assert started[-1][:3] == ("kiro", "wC:p1", ["chat", "--resume-id", "05762b6c-bf37-439b-8ea5-23fa9a3b183e",
+                                                 "--trust-workspace"])
+
+    have_cloud = True
+    calls.clear()
+    res = fleet.open_cloud_session("claude", "session_01B", title="demo", url="https://claude.ai/code/session_01B")
+    assert res["pane_id"] == "wC:p2" and not any(c[:2] == ("workspace", "create") for c in calls)
+    assert started[-1][:3] == ("claude", "wC:p2", ["--cloud", "https://claude.ai/code/session_01B"])
+
+    res = fleet.open_cloud_session("codex", "", title="Codex cloud")
+    assert res["agent_name"] is None and any(c[:2] == ("pane", "run") and "codex cloud" in c for c in calls)

@@ -59,6 +59,14 @@ Hosted agents run in the provider's VM against a GitHub repo and deliver a diff 
 
 GitHub Copilot's coding agent and Cursor's cloud agents are no longer listed.
 
+**Open in herdr** (a button on every session row; `fleet.open_cloud_session`, `POST /api/cloud/open`) opens the session in a new tab of the local herdr workspace `cloud`, which is created on first use. The tab starts in the home folder, since a cloud session does not use the local folder. Kiro and Claude Code start through `herdr agent start` as a named agent (`cloud-<provider>-<id>`), so they also appear under Running agents and can receive prompts and scheduled prompts:
+
+| Provider | Command in the tab |
+| --- | --- |
+| Kiro | `kiro-cli chat --resume-id <id> --trust-workspace` (the flag answers Kiro's "Trust this workspace?" for that launch only; left out when `agents.trust_folders` is false) |
+| Claude Code | `claude --cloud <claude.ai/code URL or id>`; Claude's folder-trust screen is answered from `agents.json` `startup_forms` |
+| Codex | `codex cloud` (Codex cannot attach to one task, so this opens its cloud task browser as a plain command) |
+
 Rules:
 
 - Treat a cloud task as a unit of work on the GitHub Project: put the task URL in the issue's claim comment and set **Agent** to the provider (e.g. Codex) while it runs.

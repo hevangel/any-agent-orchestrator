@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -226,6 +227,87 @@ def launch_agent(agent, machine="local", cwd=None, repo=None, worktree_branch=No
         "worktree_branch": worktree_branch,
         "account": selected.id if selected else None,
     }
+
+
+# ------------------------------------------------------------- cloud sessions in herdr
+
+CLOUD_WORKSPACE = "cloud"   # herdr workspace that holds one tab per opened cloud session
+
+
+def cloud_open_command(provider, session_id, url=None, trust_folders=True):
+    """The interactive command (agents.json CLI id, args) that attaches to an existing cloud session."""
+    if provider == "kiro":
+        # --resume-id detects a cloud session ID by itself; --trust-workspace answers Kiro's
+        # "Trust this workspace?" for this launch only (agents.json permission flag)
+        return "kiro", ["chat", "--resume-id", session_id, *(["--trust-workspace"] if trust_folders else [])]
+    if provider == "claude":
+        return "claude", ["--cloud", url or session_id]       # attach by session ID or claude.ai/code URL
+    if provider == "codex":
+        return "codex", ["cloud"]   # Codex has no attach for one task: open its cloud task browser
+    raise ValueError(f"unknown cloud provider {provider!r}")
+
+
+def _herdr_result(data):
+    return data.get("result") if isinstance((data or {}).get("result"), dict) else (data or {})
+
+
+def open_cloud_session(provider, session_id, title=None, url=None):
+    """Open a cloud session in a new tab of the local herdr workspace "cloud" (created if missing)."""
+    if not session_id and provider != "codex":
+        raise ValueError("a session id is required")
+    trust = config.Settings().get("AAO_TRUST_FOLDERS", "1") != "0"
+    cli, args = cloud_open_command(provider, session_id, url, trust_folders=trust)
+    label = (title or session_id or provider)[:40]
+    # A cloud session runs remotely, so the local folder only matters for trust prompts: use home.
+    home = os.path.expanduser("~")
+    ok, listed, err = drivers._herdr(None, "workspace", "list", timeout=20)
+    if not ok:
+        raise RuntimeError(err or "herdr workspace list failed")
+    workspace = next((w for w in _herdr_result(listed).get("workspaces") or []
+                      if w.get("label") == CLOUD_WORKSPACE), None)
+    if workspace:
+        ok, made, err = drivers._herdr(None, "tab", "create", "--workspace", workspace["workspace_id"],
+                                       "--label", label, "--cwd", home, "--no-focus", timeout=30)
+        if not ok:
+            raise RuntimeError(err or "herdr tab create failed")
+        res = _herdr_result(made)
+        ws_id = workspace["workspace_id"]
+    else:
+        ok, made, err = drivers._herdr(None, "workspace", "create", "--no-focus", "--label", CLOUD_WORKSPACE,
+                                       "--cwd", home, timeout=30)
+        if not ok:
+            raise RuntimeError(err or "herdr workspace create failed")
+        res = _herdr_result(made)
+        ws_id = (res.get("workspace") or {}).get("workspace_id")
+        tab_id = (res.get("tab") or {}).get("tab_id") or (res.get("workspace") or {}).get("active_tab_id")
+        if tab_id:
+            drivers._herdr(None, "tab", "rename", tab_id, label, timeout=20)
+    pane = (res.get("root_pane") or {}).get("pane_id")
+    if not pane:
+        raise RuntimeError("herdr did not return a pane for the new tab")
+    binary = config.catalog()[cli]["binary"]
+    command = " ".join([binary, *(_quote(a) for a in args)])
+    name = None
+    if provider == "codex":
+        # the cloud task browser is not an agent herdr can detect: run it as a plain command
+        ok, _, err = drivers._herdr(None, "pane", "run", pane, command, timeout=30)
+        if not ok:
+            raise RuntimeError(err or "herdr pane run failed")
+    else:
+        # a named herdr agent: it shows under Running agents, and known startup screens (Claude's
+        # folder trust) are answered from agents.json startup_forms
+        name, err, _, _ = drivers.start_interactive(cli, None, pane, args,
+                                                    name=f"cloud-{provider}-{re.sub(r'[^A-Za-z0-9]', '', session_id)[-8:]}",
+                                                    trust_folders=trust)
+        if err:
+            raise RuntimeError(err)
+    return {"ok": True, "workspace": CLOUD_WORKSPACE, "workspace_id": ws_id, "pane_id": pane,
+            "agent_name": name, "command": command}
+
+
+def _quote(arg):
+    """Quote one argument for the pane's shell (pwsh on Windows, sh elsewhere): ids and URLs only."""
+    return arg if re.fullmatch(r"[A-Za-z0-9_./:@%?=&+-]+", arg) else "'" + arg.replace("'", "''") + "'"
 
 
 # ------------------------------------------------------------- scheduled runs

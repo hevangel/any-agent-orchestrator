@@ -195,6 +195,10 @@ class Handler(SimpleHTTPRequestHandler):
                     name=body.get("name") or None,
                 )
                 return self._json({"ok": True, "schedule": entry})
+            if url.path == "/api/cloud/open":
+                return self._json(fleet.open_cloud_session(
+                    body.get("provider") or "", body.get("id") or "",
+                    title=body.get("title") or None, url=body.get("url") or None))
             if url.path == "/api/cloud/claude-refresh":
                 # The claude CLI cannot list cloud sessions: read the claude.ai/code sidebar through the
                 # saved browser login (opens Chrome), then rebuild the cloud snapshot.

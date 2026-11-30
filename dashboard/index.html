@@ -672,6 +672,18 @@ function renderCloud(data) {
   const el = $("#cloud-card");
   if (el) el.replaceWith(renderCloudCard());
 }
+// Opens the session as a new tab in the herdr workspace "cloud" (created on first use), attached
+// with the provider's own CLI: kiro-cli chat --resume-id, claude --cloud, codex cloud.
+function openInHerdr(provider, t, msg) {
+  const btn = h("button", { class: "btn-sm", title: "Open this session in a new tab of the herdr workspace \"cloud\"", onclick: async () => {
+    btn.disabled = true; msg.textContent = `Opening ${t.title || t.id} in herdr…`;
+    try {
+      const res = await postJson("/api/cloud/open", { provider, id: t.id, title: t.title, url: t.url });
+      msg.textContent = res.ok ? `Opened in herdr workspace "${res.workspace}": ${res.command}` : `Error: ${res.error}`;
+    } finally { btn.disabled = false; }
+  } }, "Open in herdr");
+  return btn;
+}
 function renderCloudCard() {
   const data = cloudBundle;
   const msg = h("div", { class: "meta", style: "margin-top:6px" });
@@ -700,12 +712,12 @@ function renderCloudCard() {
         h("b", {}, p.label), h("span", {}, statusBadge(p.status), " ", h("span", { class: "meta" }, counts), " ", readClaude)),
       p.error ? h("div", { class: "meta" }, p.error) : null,
       tasks.length ? h("div", { class: "table-wrap" }, h("table", {},
-        h("tr", {}, ...["Session", "State", hasRepo ? "Repo" : null, hasTime ? "Updated" : null].filter(Boolean).map(t => h("th", {}, t))),
+        h("tr", {}, ...["Session", "State", hasRepo ? "Repo" : null, hasTime ? "Updated" : null, ""].filter(t => t !== null).map(t => h("th", {}, t))),
         tasks.map(t => h("tr", {},
           h("td", { class: "wrap" }, t.url ? h("a", { href: t.url, target: "_blank", rel: "noopener" }, t.title || t.id) : (t.title || t.id)),
           h("td", {}, t.state), hasRepo ? h("td", { class: "wrap" }, t.repo || "") : null,
-          hasTime ? h("td", { title: t.updated_at ? fmtLocal(t.updated_at) : "" }, fmtShort(t.updated_at)) : null)))) : null,
-      h("details", {}, h("summary", { class: "meta" }, "Start or follow up from the CLI"), h("code", { style: "font-size:12px;overflow-wrap:anywhere" }, p.dispatch)));
+          hasTime ? h("td", { title: t.updated_at ? fmtLocal(t.updated_at) : "" }, fmtShort(t.updated_at)) : null,
+          h("td", {}, openInHerdr(p.provider, t, msg)))))) : null);
   });
   return h("div", { class: "card", id: "cloud-card" }, head,
     h("div", { class: "meta" }, `Updated ${fmtLocal(data.collected_at)}`), ...blocks, msg);
