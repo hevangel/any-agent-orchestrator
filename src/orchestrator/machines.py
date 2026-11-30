@@ -158,6 +158,9 @@ def normalize_codex(payload):
     return tasks
 
 
+KIRO_WEB = os.environ.get("AAO_KIRO_WEB") or "https://app.kiro.dev"   # EU: https://eu-central-1.app.kiro.dev
+
+
 def normalize_kiro(payload):
     """`kiro-cli chat --list-sessions --format json`: one envelope per directory; cloud sessions are
     account-wide and marked executionTarget "cloud-sandbox"."""
@@ -166,7 +169,9 @@ def normalize_kiro(payload):
         for s in (envelope or {}).get("sessions") or []:
             if s.get("executionTarget") != "cloud-sandbox":
                 continue
-            tasks.append(_task("kiro", s.get("sessionId"), s.get("title"), s.get("status"),
+            # Kiro Web opens a session at app.kiro.dev/session/<sessionId> (EU profiles: eu-central-1.app.kiro.dev)
+            url = f"{KIRO_WEB}/session/{s['sessionId']}" if s.get("sessionId") else None
+            tasks.append(_task("kiro", s.get("sessionId"), s.get("title"), s.get("status"), url,
                                repo=", ".join(s["repos"]) if isinstance(s.get("repos"), list) else s.get("repo"),
                                updated=s.get("updatedAt")))
     tasks.sort(key=lambda t: t["updated_at"] or "", reverse=True)

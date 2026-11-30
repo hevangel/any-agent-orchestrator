@@ -46,6 +46,7 @@ def test_cloud_normalizers():
             {"sessionId": "k1", "title": "Older", "updatedAt": "2026-11-29T23:12:41Z", "executionTarget": "cloud-sandbox", "status": "idle"},
             {"sessionId": "k2", "title": "Newer", "updatedAt": "2026-11-30T04:44:17Z", "executionTarget": "cloud-sandbox", "status": "running"}]}])
     assert [t["id"] for t in kiro] == ["k2", "k1"] and kiro[0]["state"] == "running"
+    assert kiro[0]["url"] == "https://app.kiro.dev/session/k2"
     claude = machines.normalize_claude_web({"sections": [
         {"items": [{"id": "s1", "type": "code", "title": "Fix", "status": "Merged", "runs_on": "cloud",
                     "url": "https://claude.ai/code/s1"}]},
