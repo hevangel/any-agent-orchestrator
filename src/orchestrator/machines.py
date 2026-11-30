@@ -1,8 +1,10 @@
 """Machines the orchestrator can run agents on, in three classes.
 
 local  this computer: resources via the probe in-process, agents via `herdr agent list`.
-ssh    machines saved in herdr (`herdr machine list --json`): resources by piping the
-       stdlib probe over SSH, agents via `herdr --machine <label> agent list`.
+ssh    machines saved in herdr (`herdr machine list --json`) and hosts listed in `.env`
+       (`AAO_HOSTS`): resources by piping the stdlib probe over SSH; agents via
+       `herdr --machine <label> agent list` only when the machine supports herdr
+       (`herdr_supported`: saved in herdr, or `AAO_HOST_<label>_HERDR` is set).
 cloud  agents hosted by an AI lab (Codex cloud, Copilot coding agent, Claude Code cloud
        sessions, Cursor cloud agents). No CPU/RAM to measure: we track their tasks.
 """
@@ -79,16 +81,44 @@ def herdr_machines():
     return [m for m in (_json(out) or []) if m.get("enabled", True)], None
 
 
+def env_machines():
+    """SSH hosts listed in `.env` (`AAO_HOSTS`): probed over SSH, herdr only when `_HERDR` is set."""
+    from orchestrator.config import hosts
+
+    return [{"id": f"env:{h.label}", "label": h.label, "target": h.ssh or h.label,
+             "herdr_label": h.herdr} for h in hosts()]
+
+
+def ssh_machines():
+    """Every SSH machine to probe: herdr's saved machines first, then `.env` hosts not already covered.
+
+    A host is covered when its SSH target (or label) matches a herdr machine, so it is probed once.
+    """
+    remote, error = herdr_machines()
+    machines = [{"id": m.get("id") or m.get("label"), "label": m.get("label"), "target": m.get("target"),
+                 "herdr_label": m.get("label"), "herdr_supported": True} for m in remote]
+    seen = {m.get("target") for m in machines} | {m.get("label") for m in machines}
+    for env in env_machines():
+        if env["target"] in seen or env["label"] in seen:
+            continue
+        env["herdr_supported"] = bool(env["herdr_label"])
+        machines.append(env)
+    return machines, error
+
+
 # ------------------------------------------------------------- local / ssh
 
 def collect_local():
     return {"id": "local", "label": os.environ.get("AAO_LOCAL_LABEL") or probe.socket.gethostname(),
-            "class": "local", "status": "online", "host": probe.collect(), "herdr": herdr_agents()}
+            "class": "local", "status": "online", "herdr_supported": True, "host": probe.collect(),
+            "herdr": herdr_agents()}
 
 
 def collect_ssh(machine):
     label, target = machine.get("label"), machine.get("target") or machine.get("label")
-    result = {"id": machine.get("id") or label, "label": label, "class": "ssh", "target": target}
+    supported = bool(machine.get("herdr_supported", True))
+    result = {"id": machine.get("id") or label, "label": label, "class": "ssh", "target": target,
+              "herdr_supported": supported}
     host = None
     error = None
     for python in ("python3", "python"):
@@ -100,7 +130,8 @@ def collect_ssh(machine):
     result["status"] = "online" if host else "unreachable"
     result["host"] = host
     result["error"] = None if host else error
-    result["herdr"] = herdr_agents(label) if host else {"counts": {}, "agents": []}
+    herdr_label = machine.get("herdr_label") or label
+    result["herdr"] = herdr_agents(herdr_label) if host and supported else {"counts": {}, "agents": []}
     return result
 
 
@@ -201,7 +232,7 @@ def collect_cloud(enabled=None):
 def collect_all(include_cloud=True, cloud_providers=None):
     from concurrent.futures import ThreadPoolExecutor
 
-    remote, error = herdr_machines()
+    remote, error = ssh_machines()
     with ThreadPoolExecutor(max_workers=8) as pool:
         local = pool.submit(collect_local)
         ssh = [pool.submit(collect_ssh, m) for m in remote]

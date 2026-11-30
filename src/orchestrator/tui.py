@@ -196,7 +196,7 @@ def render_machines_text(data) -> Text:
     if not data or data.get("missing"):
         return Text.from_markup("[dim]No machine snapshot yet. Run: uv run aao collect machines[/]")
     machines = data.get("machines") or []
-    groups = [("local", "THIS COMPUTER"), ("ssh", "SSH MACHINES (HERDR)"), ("cloud", "CLOUD AGENTS (AI LABS)")]
+    groups = [("local", "THIS COMPUTER"), ("ssh", "SSH MACHINES"), ("cloud", "CLOUD AGENTS (AI LABS)")]
     lines = []
     for cls, title in groups:
         ms = [m for m in machines if m.get("class") == cls]
@@ -217,7 +217,10 @@ def render_machines_text(data) -> Text:
                 mem = host.get("memory") or {}
                 mem_pct = (100 * (1 - mem["available"] / mem["total"])) if mem.get("total") else None
                 os_info = f"{host.get('os', '')} {host.get('arch', '')} · {host.get('cpu_count', '?')} CPUs" if host else ""
-                lines.append(f"  [bold]{escape(str(m.get('label')))}[/]  {_status_badge(m.get('status'))}  [dim]{escape(os_info)}[/]")
+                herdr_tag = ""
+                if cls == "ssh":
+                    herdr_tag = "  [cyan]herdr[/]" if m.get("herdr_supported", True) else "  [yellow]no herdr[/]"
+                lines.append(f"  [bold]{escape(str(m.get('label')))}[/]  {_status_badge(m.get('status'))}{herdr_tag}  [dim]{escape(os_info)}[/]")
                 if m.get("error"):
                     lines.append(f"    [red]{escape(str(m['error']))}[/]")
                 if host:

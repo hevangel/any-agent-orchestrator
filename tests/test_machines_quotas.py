@@ -65,3 +65,29 @@ def test_free_tokens_validation():
          "url": "http://insecure", "verified_at": "11/11/2026", "status": "active"}]}
     errors = free_tokens.validate(bad)
     assert any("kind" in e for e in errors) and any("https" in e for e in errors) and any("YYYY" in e for e in errors)
+
+
+def test_env_hosts_join_herdr_machines_once(monkeypatch):
+    monkeypatch.setattr(machines, "herdr_machines", lambda: (
+        [{"label": "oc1.hevangel.com", "target": "oc1.hevangel.com"}], None))
+    monkeypatch.setattr(machines, "env_machines", lambda: [
+        {"id": "env:oc1", "label": "oc1", "target": "oc1.hevangel.com", "herdr_label": "oc1.hevangel.com"},
+        {"id": "env:serv00", "label": "serv00", "target": "serv00", "herdr_label": None}])
+    found, error = machines.ssh_machines()
+    assert error is None
+    by_label = {m["label"]: m for m in found}
+    assert set(by_label) == {"oc1.hevangel.com", "serv00"}
+    assert by_label["oc1.hevangel.com"]["herdr_supported"] is True
+    assert by_label["serv00"]["herdr_supported"] is False
+
+
+def test_collect_ssh_reads_herdr_only_when_supported(monkeypatch):
+    asked = []
+    monkeypatch.setattr(machines, "_run", lambda args, **kw: (True, '{"os": "freebsd"}', ""))
+    monkeypatch.setattr(machines, "herdr_agents",
+                        lambda label=None: asked.append(label) or {"counts": {}, "agents": []})
+    no_herdr = machines.collect_ssh({"label": "serv00", "target": "serv00", "herdr_supported": False})
+    assert no_herdr["herdr_supported"] is False and asked == []
+    with_herdr = machines.collect_ssh({"label": "oc1", "target": "oc1.hevangel.com",
+                                       "herdr_label": "oc1.hevangel.com", "herdr_supported": True})
+    assert with_herdr["herdr_supported"] is True and asked == ["oc1.hevangel.com"]

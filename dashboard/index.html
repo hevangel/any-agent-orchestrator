@@ -521,7 +521,7 @@ function renderMachines(data) {
   const out = [];
   const hosts = ["local", "ssh"].flatMap(cls => data.machines.filter(m => m.class === cls));
   if (hosts.length) {
-    out.push(h("div", { class: "class-title" }, "This computer & SSH machines (herdr)"));
+    out.push(h("div", { class: "class-title" }, "This computer & SSH machines"));
     out.push(h("div", { class: "grid host-grid" }, hosts.map(hostCard)));
   }
   const cloud = data.machines.filter(m => m.class === "cloud");
@@ -536,7 +536,8 @@ function hostCard(m) {
   const host = m.host || {};
   const mem = host.memory || {};
   const memPct = mem.total ? 100 * (1 - mem.available / mem.total) : null;
-  const cards = [h("h3", {}, m.label, h("span", { class: "chip" }, m.class)),
+  const herdrChip = m.class === "ssh" ? h("span", { class: "chip", title: "Whether herdr runs on this machine" }, m.herdr_supported ? "herdr" : "no herdr") : null;
+  const cards = [h("h3", {}, m.label, h("span", { class: "chip" }, m.class), herdrChip),
     h("div", { class: "sub" }, statusBadge(m.status), host.os ? `  ·  ${host.os} ${host.arch || ""} · ${host.cpu_count || "?"} CPUs · up ${Math.round((host.uptime_seconds || 0) / 86400)}d` : "",
       m.target && m.target !== m.label ? `  ·  ssh ${m.target}` : "")];
   if (m.error) cards.push(h("div", { class: "err" }, m.error));
@@ -545,6 +546,10 @@ function hostCard(m) {
     cards.push(meter("RAM", memPct, `${fmtGiB(mem.available)} free of ${fmtGiB(mem.total)}`));
     for (const d of host.disks || []) cards.push(meter("Disk " + d.mount, 100 * d.used / d.total, `${fmtGiB(d.free)} free`));
     for (const g of host.gpus || []) cards.push(...gpuMeters(g));
+  }
+  if (m.herdr_supported === false) {
+    cards.push(h("div", { class: "empty" }, "herdr is not installed here, so no agent panes are read."));
+    return h("div", { class: "card" }, cards);
   }
   const ag = (m.herdr || {}).agents || [];
   const counts = Object.entries((m.herdr || {}).counts || {}).map(([k, v]) => `${v} ${k}`).join(", ");
