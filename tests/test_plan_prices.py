@@ -111,7 +111,7 @@ def test_attach_matches_reported_plans_and_counts_a_shared_plan_once():
     plan_prices.attach(rows, TABLE, {"claude": "max-5x"}, day="2026-11-24")
     by = {r["provider"]: r.get("plan_price") for r in rows}
     assert by["kiro"]["plan"] == "Pro Max" and by["kiro"]["monthly"] == 100
-    assert by["claude"]["plan"] == "Max"  # .env PLAN max-5x -> the longest plan name it starts with
+    assert by["claude"]["plan"] == "Max"  # config.json plan max-5x -> the longest plan name it starts with
     assert by["gemini"]["monthly"] == 26.99 and "included_in" not in by["gemini"]
     assert by["flow"]["included_in"] == "gemini" and by["agy"]["included_in"] == "gemini" and by["agy"]["plan"] == "Pro"
     assert by["muse"]["monthly"] == 0 and by["muse"]["source_url"] is None

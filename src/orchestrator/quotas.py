@@ -116,7 +116,7 @@ def collect():
 def attach_plan_prices(accounts, errors=None, settings=None):
     """Each account's subscription price from data/plan_prices.json (written by
     `aao prices plans update`), matched by the plan the quota screen reports or, failing that, the
-    .env account PLAN of that agent. The dashboard divides it into a weekly value to show what the
+    config.json account plan of that agent. The dashboard divides it into a weekly value to show what the
     unused share of each window is worth. Accounts whose plan has no entry show no value."""
     from orchestrator import plan_prices
     from orchestrator.config import accounts as load_accounts
@@ -128,7 +128,7 @@ def attach_plan_prices(accounts, errors=None, settings=None):
                 plans.setdefault(provider_id(account.agent), account.plan)
     except (OSError, ValueError) as exc:
         if errors is not None:
-            errors["plan-prices"] = f".env accounts: {exc}"
+            errors["plan-prices"] = f"config.json accounts: {exc}"
     table = plan_prices.load()
     problems = plan_prices.validate(table)
     if problems and errors is not None:

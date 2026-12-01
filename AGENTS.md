@@ -10,7 +10,7 @@ An agent plugin that lets one AI agent orchestrate many others across three chan
 | Web interfaces | **playwright-cli** by default; **Claude in Chrome** (native extension) for Claude web and remote Claude Code | Targets and turn protocol: [spec/web_interfaces.md](spec/web_interfaces.md) |
 | Native desktop apps | **computer-use** | Only from the Claude desktop app |
 
-Agents run on three classes of machine — this computer, SSH machines saved in herdr, and cloud agents hosted by the AI labs (Codex cloud, Copilot coding agent, Claude Code cloud, Cursor cloud agents) — [spec/machines.md](spec/machines.md).
+Agents run on three classes of machine — this computer, SSH machines saved in herdr, and cloud agents hosted by the AI labs (Codex cloud, Claude Code cloud, Kiro cloud sessions; listed on the dashboard's Agents tab) — [spec/machines.md](spec/machines.md).
 
 Coordination between agents uses two layers:
 
@@ -24,16 +24,21 @@ The Python package `src/orchestrator/` (command `aao`) collects machine resource
 This project needs **uv**, **playwright-cli** with **Google Chrome**, and **herdr**. Docker is optional and never installed automatically. The first time you work in this repo on a machine, check for each one and install what is missing, following [spec/prerequisites.md](spec/prerequisites.md). Ask the human when an install needs administrator rights.
 
 - **Always run Python through uv** (`uv run`, `uv sync`, `uv add`, `uv tool install`); never call `python` or `pip` directly. The only exception is `probe.py` and `usage_scan.py` piped to `python3` on remote machines.
-- playwright-cli drives the installed Chrome (`AAO_WEB_BROWSER=chrome`), not bundled Chromium.
+- playwright-cli drives the installed Chrome (`config.json` `web.browser: "chrome"`), not bundled Chromium.
 - herdr runs and controls every CLI agent.
+
+## First run: `config.json`
+
+Each person's settings (this computer, SSH machines, subscription accounts, permission mode, quotas, web browser, dispatch workers, e2e matrix) live in `config.json` at the repo root. It is gitignored; [example_config.json](example_config.json) is the committed template with made-up values. When `config.json` is missing (`aao` prints a notice, or `uv run aao config path` says *missing*), or the human asks to set up or change their configuration, **walk them through it** following [spec/config.md](spec/config.md#first-run-walkthrough-for-the-coding-agent): start it with `uv run aao config init` (or `uv run aao config migrate` when an old `.env` exists), ask about one section at a time, and finish with `uv run aao config validate`. Never put passwords, tokens or API keys in it; ask before installing herdr on a remote machine; never commit it.
 
 ## Layout
 
 - `agents.json` — single source of truth for supported CLI agents (id, binary, tags `core|tier2|byok|free-tokens`, per-OS install/update commands). `install_agents.sh` and `update_agents.sh` read it with `jq`. Add an agent here, not in scripts or the Dockerfile.
 - `projects/` — one JSON config per parent-repo project this repo manages (`aao-project-v1`): its GitHub Project, parent repo and the tree of owned submodules (references under `external/` listed separately). Child submodule repos belong in their parent's `submodules` tree, not as separate project configs. Rebuild the tree with `aao projects sync <id>`, never by hand; see [spec/github_project.md](spec/github_project.md#project-configs).
-- `.env.example` — template for `.env`.
+- `config.json` (gitignored; template `example_config.json`, schema `aao-config-v1`) — this computer, remote hosts and whether herdr runs on each, CLIs per host, every subscription/API account (multi-account per CLI), permission mode, quota sources, web-browser settings, dispatch workers and the e2e matrix. Read through `orchestrator.config`, which flattens it into the `AAO_*` names the code uses; an environment variable of the same name overrides one value. Reference and first-run walkthrough: [spec/config.md](spec/config.md).
+- `example_config.json` — committed template for `config.json` with fake data; `tests/test_config_json.py` keeps it valid. Add every new setting here and to [spec/config.md](spec/config.md).
+- `.env.example` — template for the optional `.env`, which now holds only Docker compose variables and secrets (tokens, API keys). aao itself does not read `.env`.
 - `Dockerfile`, `docker-compose.yml` — **optional** container with every CLI agent, `gh`, `uv`, `playwright-cli` + Chromium. Nothing requires Docker; the native install ([spec/prerequisites.md](spec/prerequisites.md)) is the default.
-- `.env` (gitignored; template `.env.example`) — remote hosts, CLIs per host, every subscription/API account (multi-account per CLI), e2e matrix and web-profile settings. Read through `orchestrator.config`.
 - `src/orchestrator/drivers.py` — sends a prompt to a CLI in one of six modes (native, docker, herdr, herdr-agent, ssh, herdr-remote) using `agents.json` `headless` templates and `accounts.launch_spec`; `web.py` drives chat sites through playwright-cli persistent profiles.
 - `src/orchestrator/` — collectors, pricing, dashboard server (`server.py`), terminal TUI (`tui.py`), and CLI (`cli.py`). `probe.py` and `usage_scan.py` must stay **standard-library only**: they are piped to remote machines over SSH (`ssh host python3 - < file`), where nothing is installed.
 - `dashboard/index.html` — the web dashboard page (no build step, no CDN); colors follow the dataviz reference palette with light and dark tokens. `src/orchestrator/tui.py` (`aao tui`) and `src/orchestrator/cli.py` provide the terminal TUI and CLI counterparts with full feature parity.
@@ -70,9 +75,10 @@ docker compose config                             # check volume/credential inte
 uv sync                                   # install the package and pytest
 uv run pytest -q                          # unit tests (e2e deselected)
 uv run pytest -q tests/test_usage_and_pricing.py::test_price_change_does_not_reprice_history   # one test
-uv run pytest -m e2e                      # real agents/machines/web apps from .env; spends tokens ([spec/testing.md](spec/testing.md))
+uv run pytest -m e2e                      # real agents/machines/web apps from config.json; spends tokens ([spec/testing.md](spec/testing.md))
 uv run pytest -m e2e -k "herdr-remote-brunhild-codex"   # one e2e case
-uv run aao accounts [--agent claude --host local]   # list/validate .env accounts, show which is used next
+uv run aao config init|migrate|validate|path   # create config.json (or convert an old .env), check it ([spec/config.md](spec/config.md))
+uv run aao accounts [--agent claude --host local]   # list/validate config.json accounts, show which is used next
 uv run aao web login <site>|--all         # log in once by hand; the playwright-cli profile is saved
 uv run aao web status --all               # which saved web logins still work
 uv run aao web image chatgpt|flow|gemini|grok|muse --prompt "..." [--reference FILE ...] [--aspect RATIO] [--chat ID] [--out DIR]
@@ -105,8 +111,8 @@ uv run aao projects setup <id> [--dry-run]          # create/complete the GitHub
 uv run aao serve                          # dashboard at http://127.0.0.1:8765/ + background collectors & schedules
 uv run aao tui [--tab projects|agents|machines|quotas|usage|free|prices] [--no-refresh]   # terminal dashboard (Textual TUI)
 uv run aao agents list|read|send|stop|launch   # live herdr agent control & launching across local/SSH machines
-uv run aao schedules list|add|pause|resume|run|delete|tick   # recurring & cron-based agent runs (state/schedules.json)
-uv run aao collect [machines|quotas|usage]   # one collector, summary to stdout (--json for the document)
+uv run aao schedules list|add|pause|resume|run|delete|tick   # recurring prompts into running agents: add --prompt .. --to machine:agent (--every N | --cron "0 9 * * 1-5") [--only-when-idle]; never launches (state/schedules.json)
+uv run aao collect [machines|cloud|quotas|usage]   # one collector, summary to stdout (--json for the document)
 uv run aao prices update [--dry-run]      # parse official pricing pages into data/api_prices.json (no LLM)
 uv run aao prices plans update [--dry-run] | list | validate   # subscription plan prices into data/plan_prices.json (no LLM)
 uv run aao prices sync                    # refresh the LiteLLM fallback snapshot into state/
@@ -186,9 +192,9 @@ Follow `mailbox/AGENTS_MAILBOX.md` exactly: one immutable JSON file per registra
 - After every code change, check and update the relevant documentation in the same change so it stays accurate to what the code supports.
 - **Dashboard feature parity (web GUI, TUI, and CLI):** whenever you add or change a feature on the dashboard, implement it across all three surfaces — the web GUI (`dashboard/index.html` + `src/orchestrator/server.py`), the terminal TUI (`src/orchestrator/tui.py`), and the CLI (`src/orchestrator/cli.py`) — so the TUI and CLI always maintain feature parity with the web GUI.
 - Never automate entering passwords or 2FA on a web target; a human logs in once (`aao web login`) and the profile is persisted outside the repo.
-- herdr control is deterministic code in `drivers.py`, never an LLM call. Agents start in `AAO_PERMISSION_MODE` (auto by default, yolo optional); folder-trust and other known startup screens are answered only from `agents.json` `startup_forms` (literal match → fixed keys). Login screens are never answered.
+- herdr control is deterministic code in `drivers.py`, never an LLM call. Agents start in `config.json` `agents.permission_mode` (auto by default, yolo optional); folder-trust and other known startup screens are answered only from `agents.json` `startup_forms` (literal match → fixed keys). Login screens are never answered.
 - Every pytest run is recorded in `tests/result/` (gitignored) and viewed with `tests/index.html`; give new e2e tests evidence through the `evidence` fixture.
-- Never put API keys in `.env` account entries: `SECRET_ENV` names the variable that holds the key.
+- Never put API keys, tokens or passwords in `config.json`: an API-key account's `secret_env` names the environment variable that holds the key. Never commit `config.json`; new settings go in `example_config.json` (fake values) and [spec/config.md](spec/config.md).
 - Prices: change `data/api_prices.json` through `aao prices update`, not by hand or with an LLM. If a provider's page layout changes, fix its parser in `price_update.py` and its synthetic-page test in `tests/test_price_update.py`. A changed price is a new entry with a later `effective_from`; never edit an old entry, or history is re-priced. The same holds for `data/plan_prices.json`: only `aao prices plans update` writes it, and its parsers and synthetic-page tests live in `plan_update.py` and `tests/test_plan_prices.py`.
 - Collectors read agent logs and credentials only; they never send usage data anywhere. Outbound HTTPS goes through `state.http_get_json`, which ignores `SSLKEYLOGFILE` (a monitoring tool on Windows points it at a named pipe that crashes OpenSSL).
 - Work on a feature branch and merge through a reviewed PR; report exactly which checks you ran.

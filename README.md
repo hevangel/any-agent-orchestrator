@@ -22,14 +22,14 @@ uv run aao serve                                   # web GUI at http://127.0.0.1
 uv run aao tui [--tab projects|agents|machines|quotas|usage|free|prices] [--no-refresh]   # terminal TUI
 ```
 
-In TUI mode, press `1`–`7` to switch tabs, `l` to launch a new agent into `herdr`, `a` to inspect/control running agents, `s` to manage scheduled runs, `r` to refresh, `d` to cycle the usage range (`7d` / `30d` / `90d`), `t` to toggle dark/light theme, and `q` to quit.
+In TUI mode, press `1`–`7` to switch tabs, `l` to launch a new agent into `herdr`, `a` to inspect/control running agents, `s` to schedule prompts into running agents, `r` to refresh, `d` to cycle the usage range (`7d` / `30d` / `90d`), `t` to toggle dark/light theme, and `q` to quit.
 
 From the CLI directly:
 
 ```bash
-uv run aao collect [machines|quotas|usage] [--json]   # run collectors and print summary or JSON
+uv run aao collect [machines|cloud|quotas|usage] [--json]   # run collectors and print summary or JSON
 uv run aao agents list|read|send|stop|launch          # live herdr agent control & launching
-uv run aao schedules list|add|pause|resume|run|delete # recurring & cron-based agent runs
+uv run aao schedules list|add|pause|resume|run|delete # send a prompt into running agents every N minutes or on a cron schedule
 uv run aao projects list|validate|status <id>         # inspect managed projects and GitHub Project status
 uv run aao prices validate|lookup <model>             # query API prices (also: aao prices plans list)
 uv run aao free-tokens validate                       # validate free-token offers
@@ -38,7 +38,7 @@ uv run aao free-tokens validate                       # validate free-token offe
 One page, six tabs, refreshed in the background:
 
 - **Projects:** each managed project's GitHub Project link, parent repository, nested submodules and external references, read from `projects/*.json`.
-- **Machines:** CPU, memory and disk for this computer and every machine you've added to herdr, plus which agents are running on each. Cloud agents run by the AI labs are listed separately with their tasks.
+- **Machines:** CPU, memory and disk for this computer and every machine you've added to herdr, plus which agents are running on each. Cloud agents run by the AI labs are listed on the Agents tab.
 - **Quotas:** how much of each subscription's 5-hour, weekly and monthly allowance is left, when it resets, and a warning if you're on track to run out before the reset.
 - **Tokens & cost:** daily token use split into fresh input, cache writes, cache reads and output, and what that use would have cost at public API prices, per day, per model and per session.
 - **Free tokens:** free tiers, credits and promotions you can use, kept current by an agent once a day.
@@ -51,17 +51,28 @@ Quota numbers are read from each installed agent's own `/usage` or `/status` scr
 ## Where agents run
 
 - **This computer**, in herdr terminal panes.
-- **Your other machines over SSH.** Add them once with `herdr machine add`; every herdr command then works against them with `--machine <name>`.
-- **Cloud agents from the AI labs:** Codex cloud, GitHub Copilot's coding agent, Claude Code cloud sessions and Cursor's cloud agents. They run in the provider's own machines, work from a GitHub branch and hand back a diff or pull request. They also use up your subscription, so check the Quotas tab first.
+- **Your other machines over SSH.** Add them once with `herdr machine add`; every herdr command then works against them with `--machine <name>`. A machine herdr can't run on (FreeBSD, for example) can still be listed in `config.json` so the dashboard shows its CPU, RAM and disks.
+- **Cloud agents from the AI labs:** Codex cloud, Claude Code cloud sessions and Kiro cloud sessions, read through each agent's own CLI (Claude Code's list comes from claude.ai, because its CLI can't list them). They run in the provider's own machines, work from a GitHub branch and hand back a diff or pull request. They also use up your subscription, so check the Quotas tab first.
 
 Details: [spec/machines.md](spec/machines.md).
 
-## Your setup: `.env`
+## Your setup: `config.json`
 
-Copy `.env.example` to `.env` (it stays on your computer) and describe:
+Your settings live in `config.json` at the root of this repo. It stays on your computer: it is gitignored, and [example_config.json](example_config.json) shows every setting with made-up values. It describes:
 
-- **your machines**: which hosts, how to reach them (SSH and/or herdr) and which agents are installed on each;
-- **your subscriptions**: any number of accounts per agent, free and paid. For example two Claude subscriptions, a work Codex plan and a free Z.ai key. The orchestrator uses free accounts first, then paid ones in your chosen order, and skips any account that's nearly out of quota. Check with `uv run aao accounts --agent claude`.
+- **this computer and your machines**: which hosts, how to reach them over SSH, whether herdr runs there, and which agents are installed on each;
+- **your subscriptions**: any number of accounts per agent, free and paid. For example two Claude subscriptions, a work Codex plan and a free Z.ai key. The orchestrator uses free accounts first, then paid ones in your chosen order, and skips any account that's nearly out of quota. Check with `uv run aao accounts --agent claude`;
+- how agents are started (permission mode), which quotas are read, the browser used for web logins, and the end-to-end test matrix.
+
+The easiest way to set it up is to ask your coding agent to do it the first time you run aao. It follows [spec/config.md](spec/config.md) and asks you about each part. You can also do it yourself:
+
+```bash
+uv run aao config init       # starter file: this computer, its agents, herdr's saved machines
+uv run aao config migrate    # or: convert an old .env from an earlier version
+uv run aao config validate   # check it
+```
+
+API keys and tokens never go in `config.json`. An API-key account names the environment variable that holds its key.
 
 ## Testing that everything can be controlled
 
@@ -146,7 +157,7 @@ Tags: `core`, `tier2`, `byok` (bring your own API key), `free-tokens`.
 Docker is optional; everything also runs natively. The Docker image includes every CLI agent, plus the GitHub CLI, uv, playwright-cli and Chromium. It contains no logins: your agents' existing login folders on your computer (`~/.claude`, `~/.codex`, `~/.cursor` and so on) are shared into the container when it starts, so you stay signed in.
 
 ```bash
-cp .env.example .env                              # optional settings
+cp .env.example .env                              # optional Docker settings and tokens
 docker compose build
 docker compose run --rm agents                    # shell, your workspace at /workspace
 docker compose run --rm agents claude             # start one agent directly

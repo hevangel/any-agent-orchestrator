@@ -5,12 +5,17 @@ Three classes, collected by `src/orchestrator/machines.py` and shown on the dash
 | Class | What it is | Resources | Agents | Dispatch |
 | --- | --- | --- | --- | --- |
 | `local` | this computer | probe in-process (psutil) | `herdr agent list` | `herdr pane split` / `herdr agent start` |
-| `ssh` | a machine saved in herdr | stdlib probe piped over SSH | `herdr --machine <label> agent list` | `herdr --machine <label> ...` |
+| `ssh` | a machine saved in herdr, or a `hosts` entry in `config.json` | stdlib probe piped over SSH | `herdr --machine <label> agent list` (herdr machines only) | `herdr --machine <label> ...` |
 | `cloud` | an agent hosted by an AI lab | none (not ours to measure) | the provider's task list | the provider's CLI or API |
 
-## SSH machines (herdr)
+## SSH machines (herdr and `config.json`)
 
-herdr is the source of truth for remote machines: `herdr machine list --json` gives each machine's `label` and SSH `target`. Add one with `herdr machine add`, check with `herdr machine status`.
+Remote machines come from two places, merged by `machines.ssh_machines()`:
+
+1. **herdr**: `herdr machine list --json` gives each saved machine's `label` and SSH `target`. Add one with `herdr machine add <ssh-target>`, check with `herdr machine status`. herdr needs its own matching build at `~/.local/bin/herdr` on the remote; without an interactive terminal `herdr machine add` will not install it, so install that build first (the `preview.json` / `latest.json` asset on herdr.dev, checksum-verified) and then add the machine.
+2. **`config.json`**: every `hosts.<label>` entry, with its `ssh` value as the target ([config.md](config.md)). A host whose SSH target or label matches a herdr machine is shown once, as the herdr machine. Others are probed over SSH too.
+
+Each `ssh` machine carries `herdr_supported`: true for herdr machines and for `config.json` hosts that set `herdr`, false otherwise. Only supported machines are asked for herdr agents; the dashboard and TUI tag each SSH card `herdr` or `no herdr`. List a machine herdr cannot run on (herdr has no FreeBSD build, for example) in `config.json` without `herdr`, so its CPU, RAM and disks still appear.
 
 - Every herdr command takes `--machine <label>`; the remote herdr server runs there, and herdr does not need to be on the remote's non-interactive PATH.
 - Resource and usage collection use plain `ssh -o BatchMode=yes <target> python3 -` with the probe/scanner source on stdin, so the remote needs only Python 3 and key-based SSH, nothing installed.
@@ -31,7 +36,7 @@ All herdr control is a deterministic procedure in `src/orchestrator/drivers.py`:
 
 ## Accounts: several logins per CLI
 
-`.env` lists every subscription and API key (`AAO_ACCOUNTS`, then `AAO_ACCOUNT_<id>_*`: agent, plan, tier, home, hosts, priority, monthly cost). Each CLI's way of switching accounts is recorded in `agents.json` under `account`:
+`config.json` `accounts` lists every subscription and API-key account (agent, plan, tier, home, secret_env, hosts, priority, monthly cost; [config.md](config.md)). An API-key account names the environment variable holding its key; the key itself never goes in the file. Each CLI's way of switching accounts is recorded in `agents.json` under `account`:
 
 | Mechanism | CLIs | How |
 | --- | --- | --- |
@@ -44,14 +49,23 @@ All herdr control is a deterministic procedure in `src/orchestrator/drivers.py`:
 
 ## Cloud agents (AI labs)
 
-Hosted agents run in the provider's VM against a GitHub repo and deliver a diff or PR. They have no CPU/RAM we can see; what matters is task state and the plan quota they consume (Quotas tab).
+Hosted agents run in the provider's VM against a GitHub repo and deliver a diff or PR. They have no CPU/RAM we can see; what matters is session state and the plan quota they consume (Quotas tab). The `cloud` collector (`aao collect cloud`, every 2 min in `aao serve`, `state/cloud.json`) lists them on the **Agents** tab, in the Cloud agents card between Launch and Scheduled prompts. Three providers are supported, each through its own CLI:
 
-| Provider | List / status | Dispatch | Notes |
+| Provider | List / status | Start / follow up | Notes |
 | --- | --- | --- | --- |
-| Codex cloud | `codex cloud list --json --limit 20`, `codex cloud status <id>` | `codex cloud exec --env <ENV_ID> "<task>"`; `codex cloud diff/apply <id>` | needs a Codex environment configured on chatgpt.com/codex |
-| Copilot coding agent | `gh agent-task list --json ...` | `gh agent-task create -R OWNER/REPO "<task>"` (`--follow` streams logs) | result is a PR; preview CLI |
-| Claude Code cloud | `aao code sessions` (`claude.ai/code`), `/tasks` (in-session) | `claude --cloud "<task>"` (new), `claude -p "<msg>" --cloud <id> [--output-format json]` (fire-and-forget follow-up), `claude --teleport [<id>]` (pull local copy) | Pro/Max/Team/Enterprise via `claude auth login`; push branch first; archive/delete/diffs are web-only; `--remote` deprecated; `--remote-control` steers local from web/mobile |
-| Cursor cloud agents | `GET https://api.cursor.com/v0/agents` (Basic auth, `CURSOR_API_KEY`) | `POST /v0/agents` | API shape taken from Cursor's public docs, not yet tested here; `agent worker` lets Cursor's cloud agents run on your own machine instead |
+| Codex cloud | Two lists, merged. Legacy Codex Cloud tasks: `codex cloud list --json --limit 20`, `codex cloud status <id>`. **Cloud threads** of the Codex app and chatgpt.com (host `durable`, environments `asenvcfg_…`) are not returned by `codex cloud list` (verified with codex-cli 0.172.0) and no CLI command lists them: they come from the chatgpt.com Codex sidebar through the saved browser login (`aao codex threads`, **Read chatgpt.com** on the card, or `c` in the TUI, which open Chrome), cached in `state/codex_cloud.json`; never read on a timer. Their state is `active` or `idle` (the sidebar shows nothing finer) | `codex cloud exec --env <ENV_ID> "<task>"`; `codex cloud diff/apply <id>`; new cloud thread: `aao codex new --work-in Cloud --prompt "<task>"`, follow up: `aao codex send <thread> --prompt ".."` | needs a Codex environment configured on chatgpt.com/codex |
+| Claude Code cloud | **The `claude` CLI cannot list cloud sessions.** `claude agents --json` shows only local sessions, and `claude --resume` only this machine's history. The list comes from the claude.ai/code sidebar through the saved browser login (`aao code sessions`, or **Read claude.ai** on the card, which opens Chrome), cached in `state/claude_cloud.json`; it is never read on a timer | `claude --cloud "<task>"` (new), `claude -p "<msg>" --cloud <id>` (follow-up; prints `{ok, session_id, url}` with `--output-format json` and does not wait for the reply), `claude --teleport <id>` (pull a local copy; needs a clean checkout of the same repo) | Pro/Max/Team/Enterprise via `claude auth login`; push the branch first; the sidebar has no status for most sessions |
+| Kiro cloud sessions | `kiro-cli chat --list-sessions --format json`: one envelope per directory, cloud sessions are account-wide with `executionTarget: "cloud-sandbox"`, `sessionId`, `title`, `status`, `updatedAt`; each links to Kiro Web at `https://app.kiro.dev/session/<sessionId>` (EU profiles: set `AAO_KIRO_WEB=https://eu-central-1.app.kiro.dev`) (verified with kiro-cli 3.7.1; the JSON form is in `--help`, not in the web docs) | `kiro-cli chat --v3 --no-interactive --cloud --repo owner/repo "<task>"` (new), `kiro-cli chat --v3 --no-interactive --cloud --resume "<msg>"` (newest cloud session), `--resume-id <id>` (a given session; the docs do not show it with `--no-interactive`), `kiro-cli chat --sessions` (dashboard) | Pro, Pro+, Pro Max or Power plan; up to 10 cloud sessions at once; Autopilot/Autonomous only; `/chat save` and `/chat load` do not work in cloud sessions |
+
+GitHub Copilot's coding agent and Cursor's cloud agents are no longer listed.
+
+**Open in herdr** (a button on every session row; `fleet.open_cloud_session`, `POST /api/cloud/open`) opens the session in a new tab of the local herdr workspace `cloud`, which is created on first use. The tab starts in the home folder, since a cloud session does not use the local folder. Kiro and Claude Code start through `herdr agent start` as a named agent (`cloud-<provider>-<id>`), so they also appear under Running agents and can receive prompts and scheduled prompts:
+
+| Provider | Command in the tab |
+| --- | --- |
+| Kiro | `kiro-cli chat --resume-id <id> --trust-workspace` (the flag answers Kiro's "Trust this workspace?" for that launch only; left out when `agents.trust_folders` is false) |
+| Claude Code | `claude --cloud <claude.ai/code URL or id>`; Claude's folder-trust screen is answered from `agents.json` `startup_forms` |
+| Codex | `codex cloud` (Codex cannot attach to one task, so this opens its cloud task browser as a plain command) |
 
 Rules:
 

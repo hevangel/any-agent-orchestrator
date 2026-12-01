@@ -12,7 +12,7 @@ from orchestrator.media_references import (
     AUDIO_IMAGE_REFERENCE_LIMITS, IMAGE_FILES, MUSE_WEB_REFERENCE_LIMIT, VIDEO_REFERENCE_LIMITS,
     validate_image_reference, validate_muse_media_file,
 )
-from orchestrator.state import DATA_DIR, read_json
+from orchestrator.state import DATA_DIR, ROOT, read_json
 
 
 def _print(data, as_json):
@@ -39,6 +39,11 @@ def cmd_collect(args):
                                 if g.get("memory_total") and g.get("memory_used") is not None else "")
                         extra += f"  gpu {g['name']}{load}{vram}"
                     print(f"  {m['class']:5} {m['label']:24} {m['status']:12} {extra}  {m.get('error') or ''}")
+            elif name == "cloud":
+                for p in data["providers"]:
+                    print(f"  {p['label']:22} {p['status']:12} {len(p['tasks'])} session(s)  {p.get('error') or ''}")
+                    for t in p["tasks"][:5]:
+                        print(f"      {t['state']:12} {(t['title'] or t['id'] or '')[:60]}")
             elif name == "quotas":
                 for a in data["accounts"]:
                     print(f"  {a['provider']:10} {a.get('plan') or '':10} [{a['source']}]")
@@ -147,18 +152,17 @@ def cmd_schedules(args):
             print(json.dumps({"schedules": rows}, indent=2))
             return 0
         for s in rows:
-            sp = s.get("spec") or {}
             cadence = f"cron {s['cron']}" if s.get("cron") else f"every {s.get('interval_minutes')}m"
             state = "active" if s.get("enabled") else "paused"
-            print(f"{s['id']}  {state:6}  {cadence:18}  {sp.get('machine', 'local')}/{sp.get('agent')}  next={s.get('next_run_at') or '-'}  {s['name']}")
+            idle = " idle-only" if s.get("only_when_idle") else ""
+            to = ",".join(f"{t['machine']}:{t['target']}" for t in s.get("targets") or []) or "(launch: unsupported)"
+            print(f"{s['id']}  {state:6}  {cadence:18}{idle}  {to}  next={s.get('next_run_at') or '-'}  {s['name']}")
         return 0
     if args.op == "add":
         try:
             entry = fleet.create_schedule(
-                name=args.name, agent=args.agent, machine=args.machine,
-                interval_minutes=args.every, cron=args.cron, cwd=args.cwd, repo=args.repo,
-                worktree_branch=args.branch, account=args.account, prompt=args.prompt,
-                issue=args.issue, permission=args.permission, model=args.model,
+                prompt=args.prompt, targets=args.to, interval_minutes=args.every, cron=args.cron,
+                only_when_idle=args.only_when_idle, name=args.name,
             )
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
@@ -182,7 +186,8 @@ def cmd_schedules(args):
         except KeyError as exc:
             print(str(exc), file=sys.stderr)
             return 1
-        print(json.dumps(res, indent=2) if args.json else ("launched" if res["ok"] else res["error"]))
+        print(json.dumps(res, indent=2) if args.json else
+              (res["schedule"]["last_status"] if res["ok"] else res["error"]))
         return 0 if res["ok"] else 1
     if args.op == "delete":
         try:
@@ -678,6 +683,11 @@ def cmd_codex(args):
         kw.update(env=args.env, workIn=args.work_in, computer=args.computer, permission=args.permission,
                   model=args.model, effort=args.effort)
     result = web_codex.session(args.op, **kw)
+    if args.op == "threads" and result.get("ok"):
+        # keep the dashboard's Codex cloud list current (codex cloud list misses these threads)
+        from orchestrator import machines
+
+        machines.refresh_codex_cloud(result)
     if args.json:
         print(json.dumps(result, indent=1))
         return 0 if result.get("ok") else 1
@@ -1136,6 +1146,42 @@ def cmd_accounts(args):
     return 1 if problems else 0
 
 
+def cmd_config(args):
+    from orchestrator import config
+
+    path = config.CONFIG_PATH
+    if args.op == "path":
+        print(f"{path}{'' if path.is_file() else '  (missing: run uv run aao config init)'}")
+        return 0
+    if args.op == "validate":
+        if not path.is_file():
+            print(f"{path} does not exist; run uv run aao config init (walkthrough: spec/config.md)")
+            return 1
+        problems = config.validate()
+        print("\n".join("  ! " + p for p in problems) or f"{path} OK")
+        return 1 if problems else 0
+    if path.is_file() and not args.force:
+        print(f"{path} already exists; pass --force to overwrite it")
+        return 1
+    if args.op == "init":
+        cfg = config.starter()
+        print(f"wrote {config.write_config(cfg)}: this computer ({cfg['local']['label']}), "
+              f"{len(cfg['local']['clis'])} CLIs, {len(cfg['hosts'])} herdr machines, no accounts yet")
+    else:
+        env_path = Path(args.env) if Path(args.env).is_absolute() else ROOT / args.env
+        values = config.read_dotenv(env_path)
+        if not values:
+            print(f"{env_path}: nothing to convert")
+            return 1
+        cfg, skipped = config.from_flat(values)
+        print(f"wrote {config.write_config(cfg)} from {env_path}: "
+              f"{len(cfg['hosts'])} hosts, {len(cfg['accounts'])} accounts")
+        for key in skipped:
+            print(f"  not converted: {key} (not an aao setting; secrets and Docker variables stay in the environment)")
+    print("next: uv run aao config validate   (walkthrough: spec/config.md)")
+    return 0
+
+
 def cmd_free_tokens(args):
     errors = free_tokens.validate(read_json(DATA_DIR / "free_tokens.json", {}))
     print("\n".join(errors) or "free_tokens.json OK")
@@ -1428,7 +1474,18 @@ def main(argv=None):
     )
     p.set_defaults(func=cmd_media_serve)
 
-    p = sub.add_parser("accounts", help="list configured accounts, validate .env, pick the next account")
+    p = sub.add_parser("config", help="config.json: create it, migrate an old .env, validate, show where it is")
+    ops = p.add_subparsers(dest="op", required=True)
+    o = ops.add_parser("init", help="write a starter config.json: this computer, its CLIs, herdr's saved machines")
+    o.add_argument("--force", action="store_true", help="overwrite an existing config.json")
+    o = ops.add_parser("migrate", help="convert an old .env into config.json")
+    o.add_argument("--env", default=".env", help="the .env file to convert (default: .env in the repo)")
+    o.add_argument("--force", action="store_true", help="overwrite an existing config.json")
+    ops.add_parser("validate", help="check config.json: structure, hosts, accounts, e2e modes")
+    ops.add_parser("path", help="print where config.json is read from")
+    p.set_defaults(func=cmd_config)
+
+    p = sub.add_parser("accounts", help="list configured accounts, validate config.json, pick the next account")
     p.add_argument("--agent", help="show which account would be used next for this agent")
     p.add_argument("--host", default="local")
     p.set_defaults(func=cmd_accounts)
@@ -1487,23 +1544,17 @@ def main(argv=None):
     o.add_argument("--name", help="custom herdr agent/workspace label")
     p.set_defaults(func=cmd_agents)
 
-    p = sub.add_parser("schedules", help="manage recurring and timed agent runs", parents=[json_flag])
+    p = sub.add_parser("schedules", help="recurring prompts sent into running herdr agents", parents=[json_flag])
     ops = p.add_subparsers(dest="op", required=True)
-    ops.add_parser("list", help="list scheduled runs", parents=[json_flag])
-    o = ops.add_parser("add", help="create a scheduled agent run", parents=[json_flag])
-    o.add_argument("--name", required=True)
-    o.add_argument("--agent", required=True)
-    o.add_argument("--machine", default="local")
+    ops.add_parser("list", help="list scheduled prompts", parents=[json_flag])
+    o = ops.add_parser("add", help="schedule a prompt into running agents (never launches one)", parents=[json_flag])
+    o.add_argument("--prompt", required=True)
+    o.add_argument("--to", action="append", required=True, metavar="MACHINE:AGENT",
+                   help="running agent to send to, by herdr name or pane (local:w8:pB); repeat for several")
     o.add_argument("--every", type=int, help="interval in minutes")
-    o.add_argument("--cron", help="5-field UTC cron expression")
-    o.add_argument("--repo")
-    o.add_argument("--cwd")
-    o.add_argument("--branch")
-    o.add_argument("--account")
-    o.add_argument("--issue")
-    o.add_argument("--prompt")
-    o.add_argument("--permission", choices=["auto", "yolo"])
-    o.add_argument("--model")
+    o.add_argument("--cron", help="5-field cron expression in this computer's local time")
+    o.add_argument("--only-when-idle", action="store_true", help="skip an agent that is busy at that moment")
+    o.add_argument("--name")
     ops.add_parser("pause", help="pause a schedule", parents=[json_flag]).add_argument("id")
     ops.add_parser("resume", help="resume a paused schedule", parents=[json_flag]).add_argument("id")
     ops.add_parser("run", help="run a schedule immediately", parents=[json_flag]).add_argument("id")
@@ -1516,7 +1567,22 @@ def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
+    if args.command != "config":
+        _first_run_notice()
     return args.func(args) or 0
+
+
+def _first_run_notice():
+    """No config.json yet: say how to make one (defaults are used meanwhile)."""
+    from orchestrator.config import CONFIG_PATH
+
+    if CONFIG_PATH.is_file():
+        return
+    old = ROOT / ".env"
+    how = ("uv run aao config migrate   (converts your old .env)" if old.is_file()
+           else "uv run aao config init")
+    print(f"aao: no {CONFIG_PATH.name} yet, so defaults are used. Create it with: {how}\n"
+          "     Walkthrough for you or your coding agent: spec/config.md", file=sys.stderr)
 
 
 if __name__ == "__main__":

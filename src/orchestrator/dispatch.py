@@ -110,7 +110,7 @@ def workers(settings=None):
             if not known.get(w.get("agent"), {}).get("herdr_kind"):
                 raise DispatchError(f"{w['id']}: agent needs a herdr_kind in agents.json")
             if w["host"] != "local" and (w["host"] not in remote or not remote[w["host"]].herdr):
-                raise DispatchError(f"{w['id']}: remote host must be saved in herdr and configured in AAO_HOSTS")
+                raise DispatchError(f"{w['id']}: remote host must be saved in herdr and listed in config.json hosts with herdr set")
             if not isinstance(w.get("repos"), dict) or not w["repos"]:
                 raise DispatchError(f"{w['id']}: repos must map owner/name to absolute checkout paths")
             for repo, path in w["repos"].items():
@@ -336,7 +336,8 @@ def launch_cli(run, settings):
     # Persist before sending. If the process dies during delivery, poll; never resend.
     run["state"] = "submitting"
     save_run(run)
-    herdr(run, "agent", "prompt", name, prompt(run), "--wait", "--timeout", "1000", timeout=15)
+    # No --wait: a 1 s wait times out while the prompt is already submitted, which read as a failed send.
+    herdr(run, "agent", "prompt", name, prompt(run), timeout=15)
 
 
 def launch_web(run):

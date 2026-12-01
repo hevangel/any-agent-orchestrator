@@ -10,10 +10,11 @@ from orchestrator.collect import COLLECTORS
 from orchestrator.plan_prices import PLANS_FILE
 from orchestrator.state import DASHBOARD_DIR, DATA_DIR, STATE_DIR, read_json
 
-INTERVALS = {"machines": 60, "quotas": 900, "usage": 3600}
+INTERVALS = {"machines": 60, "cloud": 120, "quotas": 900, "usage": 3600}
 SCHEDULE_TICK_SECONDS = 60.0
 API_FILES = {
     "machines": STATE_DIR / "machines.json",
+    "cloud": STATE_DIR / "cloud.json",
     "quotas": STATE_DIR / "quotas.json",
     "usage": STATE_DIR / "usage.json",
     "free-tokens": DATA_DIR / "free_tokens.json",
@@ -186,21 +187,36 @@ class Handler(SimpleHTTPRequestHandler):
                 ))
             if url.path == "/api/schedules":
                 entry = fleet.create_schedule(
-                    name=body.get("name") or "",
-                    agent=body.get("agent"),
-                    machine=body.get("machine") or "local",
+                    prompt=body.get("prompt") or "",
+                    targets=body.get("targets") or [],
                     interval_minutes=body.get("interval_minutes"),
                     cron=body.get("cron") or None,
-                    cwd=body.get("cwd") or None,
-                    repo=body.get("repo") or None,
-                    worktree_branch=body.get("worktree_branch") or None,
-                    account=body.get("account") or None,
-                    prompt=body.get("prompt") or None,
-                    issue=body.get("issue") or None,
-                    permission=body.get("permission") or None,
-                    model=body.get("model") or None,
+                    only_when_idle=bool(body.get("only_when_idle")),
+                    name=body.get("name") or None,
                 )
                 return self._json({"ok": True, "schedule": entry})
+            if url.path == "/api/cloud/open":
+                return self._json(fleet.open_cloud_session(
+                    body.get("provider") or "", body.get("id") or "",
+                    title=body.get("title") or None, url=body.get("url") or None))
+            if url.path == "/api/cloud/claude-refresh":
+                # The claude CLI cannot list cloud sessions: read the claude.ai/code sidebar through the
+                # saved browser login (opens Chrome), then rebuild the cloud snapshot.
+                from orchestrator import machines
+
+                res = machines.refresh_claude_cloud()
+                if res.get("ok"):
+                    run_collector("cloud")
+                return self._json(res)
+            if url.path == "/api/cloud/codex-refresh":
+                # `codex cloud list` misses the Codex app's cloud threads: read the chatgpt.com Codex
+                # sidebar through the saved browser login (opens Chrome), then rebuild the snapshot.
+                from orchestrator import machines
+
+                res = machines.refresh_codex_cloud()
+                if res.get("ok"):
+                    run_collector("cloud")
+                return self._json(res)
             if url.path == "/api/schedules/toggle":
                 entry = fleet.set_schedule_enabled(body.get("id"), bool(body.get("enabled")))
                 return self._json({"ok": True, "schedule": entry})

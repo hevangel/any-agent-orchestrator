@@ -123,6 +123,37 @@ tr.agent-row { cursor: pointer; }
 tr.agent-row:hover { background: color-mix(in srgb, var(--s1) 6%, transparent); }
 tr.agent-row.selected { background: color-mix(in srgb, var(--s1) 14%, transparent); }
 .sel-chips { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 12px; margin-top: 8px; }
+/* send / schedule box on the Agents tab */
+.send-box { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.send-box input[type=text], .send-box input[type=number], .cron-dialog input, .cron-dialog select { font: inherit; background: var(--page); color: var(--ink); border: 1px solid var(--ring); border-radius: 6px; padding: 5px 8px; }
+.send-line { display: flex; gap: 8px; align-items: center; }
+.send-line .prompt { flex: 1; min-width: 220px; }
+.sched-line { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 12px; color: var(--ink-2); }
+.sched-line label { display: inline-flex; gap: 6px; align-items: center; }
+.sched-line input[type=number] { width: 72px; }
+.cron-field { position: relative; display: inline-flex; }
+.cron-field input { width: 170px; padding-right: 30px !important; font-family: ui-monospace, Consolas, monospace !important; }
+.cron-field .cron-icon { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); border: 0; background: transparent; color: var(--ink-2); cursor: pointer; padding: 3px; line-height: 0; border-radius: 4px; }
+.cron-field .cron-icon:hover { color: var(--ink); background: var(--grid); }
+.switch { position: relative; display: inline-block; width: 30px; height: 17px; flex: none; }
+.switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+.switch span { position: absolute; inset: 0; background: var(--axis); border-radius: 99px; transition: background .15s; cursor: pointer; }
+.switch span::before { content: ""; position: absolute; width: 13px; height: 13px; left: 2px; top: 2px; background: #fff; border-radius: 50%; transition: transform .15s; }
+.switch input:checked + span { background: var(--s1); }
+.switch input:checked + span::before { transform: translateX(13px); }
+.switch input:focus-visible + span { outline: 2px solid var(--s1); outline-offset: 2px; }
+.cron-dialog { border: 1px solid var(--ring); border-radius: 12px; background: var(--surface); color: var(--ink); padding: 16px 18px; width: min(440px, 92vw); }
+.cron-dialog::backdrop { background: rgba(0,0,0,0.35); }
+.cron-dialog h3 { margin: 0 0 10px; }
+.cron-dialog [hidden] { display: none !important; }
+.cron-dialog .row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 8px 0; font-size: 13px; }
+.cron-dialog .days { display: flex; gap: 4px; flex-wrap: wrap; }
+.cron-dialog .days label { display: inline-flex; align-items: center; justify-content: center; min-width: 38px; padding: 3px 6px; border: 1px solid var(--ring); border-radius: 6px; cursor: pointer; font-size: 12px; user-select: none; }
+.cron-dialog .days input { display: none; }
+.cron-dialog .days label:has(input:checked) { background: var(--s1); border-color: var(--s1); color: #fff; }
+.cron-dialog .preview { background: var(--page); border: 1px solid var(--grid); border-radius: 8px; padding: 8px 10px; margin-top: 10px; font-size: 12px; }
+.cron-dialog .preview code { font-size: 13px; }
+.cron-dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 code { font-size: 12px; }
 details summary { cursor: pointer; color: var(--ink-2); font-size: 12px; margin-top: 8px; }
 </style>
@@ -132,7 +163,7 @@ details summary { cursor: pointer; color: var(--ink-2); font-size: 12px; margin-
   <div><h1>Agent fleet</h1><div class="meta" id="updated">Loading…</div></div>
   <nav role="tablist">
     <button data-tab="projects" aria-selected="true">Projects</button>
-    <button data-tab="agents">Agents &amp; schedules</button>
+    <button data-tab="agents">Agents</button>
     <button data-tab="machines">Machines</button>
     <button data-tab="quotas">Quotas</button>
     <button data-tab="usage">Tokens &amp; cost</button>
@@ -289,19 +320,20 @@ function renderProjects(data) {
 let agentsBundle = null;
 let selectedLog = null;
 const selectedAgents = new Map();
+let agentsNotice = "";   // last send/schedule/stop message, kept across re-renders
 async function postJson(path, body) {
   const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
   return r.json();
 }
 async function refreshAgentsPanel() {
   agentsBundle = await api("agents");
-  renderAgents(agentsBundle);
+  renderAgents(agentsBundle, { force: true });
 }
 function renderLiveAgentsCard() {
   const live = (agentsBundle && agentsBundle.live) || {};
   const list = live.agents || [];
-  const errs = Object.entries(live.errors || {}).map(([m, e]) => `${m}: ${e}`);
-  const statusEl = h("div", { class: "meta", style: "margin-top:6px" });
+  // Per-machine query errors (an unreachable host, say) are left to the Machines tab.
+  const statusEl = h("div", { class: "meta", style: "margin-top:6px" }, agentsNotice);
   const logWrap = h("div", {});
   if (selectedLog) {
     logWrap.append(
@@ -310,43 +342,16 @@ function renderLiveAgentsCard() {
         h("button", { class: "btn-sm", onclick: async () => {
           const res = await postJson("/api/agents/read", { target: selectedLog.name, machine: selectedLog.machine, lines: 120 });
           selectedLog.text = res.ok ? res.text : (res.error || "failed");
-          renderAgents(agentsBundle);
+          renderAgents(agentsBundle, { force: true });
         } }, "Reload"),
-        h("button", { class: "btn-sm", onclick: () => { selectedLog = null; renderAgents(agentsBundle); } }, "Close")),
+        h("button", { class: "btn-sm", onclick: () => { selectedLog = null; renderAgents(agentsBundle, { force: true }); } }, "Close")),
       h("pre", { class: "log-box" }, selectedLog.text || "(empty)"));
   }
-  const sendInput = h("input", { placeholder: selectedAgents.size ? `Send prompt or keys to ${selectedAgents.size} selected agent(s)…` : "Click agent rows above to select, or enter target…", style: "flex:1;min-width:220px" });
-  const targetInput = h("input", { placeholder: "Agent name or pane", style: "width:160px", value: selectedLog ? selectedLog.name : "" });
-  const machineInput = h("input", { placeholder: "Machine (local)", style: "width:110px", value: selectedLog ? selectedLog.machine : "local" });
-  const keysChk = h("input", { type: "checkbox" });
   const selBar = selectedAgents.size ? h("div", { class: "sel-chips" },
     h("span", { class: "meta" }, `Selected (${selectedAgents.size}):`),
     ...[...selectedAgents.values()].map(s => h("span", { class: "chip", style: "margin-left:0" }, `${s.machine}:${s.target}`)),
-    h("button", { class: "btn-sm", onclick: () => { selectedAgents.clear(); renderAgents(agentsBundle); } }, "Clear")) : null;
-  const sendRow = h("div", { class: "filters", style: "margin-top:10px" },
-    selectedAgents.size ? null : machineInput,
-    selectedAgents.size ? null : targetInput,
-    sendInput,
-    h("label", { class: "meta", style: "display:inline-flex;gap:4px;align-items:center" }, keysChk, "keys"),
-    h("button", { class: "btn-sm", onclick: async () => {
-      const txt = sendInput.value;
-      if (!txt) return;
-      if (selectedAgents.size) {
-        const targets = [...selectedAgents.values()];
-        const res = await postJson("/api/agents/input", { targets, text: txt, keys: keysChk.checked });
-        const failed = (res.results || []).filter(r => !r.ok);
-        statusEl.textContent = res.ok
-          ? `Sent to ${targets.length} agent(s).`
-          : `Sent with errors: ${failed.map(f => `${f.machine}:${f.target} (${f.error})`).join(", ")}`;
-        if (res.ok) sendInput.value = "";
-        return;
-      }
-      const t = targetInput.value.trim();
-      if (!t) return;
-      const res = await postJson("/api/agents/input", { target: t, text: txt, machine: machineInput.value.trim() || "local", keys: keysChk.checked });
-      statusEl.textContent = res.ok ? `Sent to ${t}.` : `Error: ${res.error}`;
-      if (res.ok) sendInput.value = "";
-    } }, selectedAgents.size ? `Send to ${selectedAgents.size}` : "Send"));
+    h("button", { class: "btn-sm", onclick: () => { selectedAgents.clear(); renderAgents(agentsBundle, { force: true }); } }, "Clear")) : null;
+  const sendRow = renderSendBox(statusEl);
   return h("div", { class: "card", style: "margin-bottom:12px" },
     h("div", { class: "links", style: "justify-content:space-between;align-items:center" },
       h("h3", { style: "margin:0" }, "Running herdr agents (live)", h("span", { class: "chip" }, `${list.length} active`),
@@ -364,7 +369,7 @@ function renderLiveAgentsCard() {
             if (ev.target.closest("button")) return;
             if (selectedAgents.has(key)) selectedAgents.delete(key);
             else selectedAgents.set(key, { machine: a.machine, target });
-            renderAgents(agentsBundle);
+            renderAgents(agentsBundle, { force: true });
           },
         },
           h("td", {}, isSel ? "✓" : ""),
@@ -378,22 +383,190 @@ function renderLiveAgentsCard() {
             h("button", { class: "btn-sm", onclick: async () => {
               const res = await postJson("/api/agents/read", { target, machine: a.machine, lines: 120 });
               selectedLog = { name: target, machine: a.machine, text: res.ok ? res.text : (res.error || "failed") };
-              renderAgents(agentsBundle);
+              renderAgents(agentsBundle, { force: true });
             } }, "Log"), " ",
             h("button", { class: "btn-sm", onclick: async () => {
               const res = await postJson("/api/agents/stop", { target, machine: a.machine, kill: false, workspace_id: a.workspace_id });
-              statusEl.textContent = res.ok ? `Stopped ${target}.` : `Error: ${res.error}`;
+              statusEl.textContent = agentsNotice = res.ok ? `Stopped ${target}.` : `Error: ${res.error}`;
               await refreshAgentsPanel();
             } }, "Stop"), " ",
             h("button", { class: "btn-sm danger", onclick: async () => {
               const res = await postJson("/api/agents/stop", { target, machine: a.machine, kill: true, workspace_id: a.workspace_id });
-              statusEl.textContent = res.ok ? `Killed ${target}.` : `Error: ${res.error}`;
+              statusEl.textContent = agentsNotice = res.ok ? `Killed ${target}.` : `Error: ${res.error}`;
               await refreshAgentsPanel();
             } }, "Kill")));
       })))
       : h("p", { class: "meta" }, "No live running herdr agents reported."),
-    errs.length ? h("div", { class: "err" }, errs.join(" · ")) : null,
     selBar, sendRow, logWrap, statusEl);
+}
+// The prompt box sends now, or, with "every N minutes" or a cron schedule filled in, creates a
+// schedule that sends the same prompt into the selected running agents. The draft survives re-renders.
+const sendDraft = { text: "", every: "", cron: "", idle: false };
+const CRON_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M12 14v3l2 1"/></svg>';
+function renderSendBox(statusEl) {
+  const n = selectedAgents.size;
+  const prompt = h("input", { type: "text", class: "prompt", value: sendDraft.text,
+    placeholder: n ? `Prompt for ${n} selected agent(s)…` : "Select agents in the table above, then type a prompt…" });
+  const every = h("input", { type: "number", min: "1", value: sendDraft.every, placeholder: "min", "aria-label": "Every N minutes" });
+  const cron = h("input", { type: "text", value: sendDraft.cron, placeholder: "0 9 * * 1-5", "aria-label": "Cron schedule" });
+  const iconBtn = h("button", { type: "button", class: "cron-icon", title: "Build a cron schedule", "aria-label": "Build a cron schedule" });
+  iconBtn.innerHTML = CRON_ICON;
+  const idle = h("input", { type: "checkbox", role: "switch" });
+  idle.checked = sendDraft.idle;
+  const button = h("button", { class: "btn" });
+  const scheduled = () => Boolean(sendDraft.every || sendDraft.cron);
+  const sync = () => {
+    sendDraft.text = prompt.value; sendDraft.every = every.value.trim(); sendDraft.cron = cron.value.trim(); sendDraft.idle = idle.checked;
+    button.textContent = scheduled() ? (n ? `Schedule for ${n}` : "Schedule") : (n > 1 ? `Send to ${n}` : "Send");
+  };
+  for (const el of [prompt, every, cron]) el.addEventListener("input", sync);
+  idle.addEventListener("change", sync);
+  iconBtn.addEventListener("click", () => openCronDialog(cron.value.trim(), value => {
+    cron.value = value; sync();
+    if (!cron.isConnected) renderAgents(null, { force: true });
+  }));
+  const submit = async () => {
+    sync();
+    const text = sendDraft.text.trim();
+    if (!n) { statusEl.textContent = agentsNotice = "Select one or more running agents in the table first."; return; }
+    if (!text) { statusEl.textContent = agentsNotice = "Type a prompt first."; prompt.focus(); return; }
+    const targets = [...selectedAgents.values()];
+    button.disabled = true;
+    try {
+      if (scheduled()) {
+        const res = await postJson("/api/schedules", {
+          prompt: text, targets, cron: sendDraft.cron || null,
+          interval_minutes: sendDraft.cron ? null : Number(sendDraft.every), only_when_idle: sendDraft.idle,
+        });
+        if (!res.ok) { statusEl.textContent = agentsNotice = `Error: ${res.error}`; return; }
+        statusEl.textContent = agentsNotice = `Scheduled for ${targets.length} agent(s); next run ${fmtLocal(res.schedule.next_run_at)}.`;
+        Object.assign(sendDraft, { text: "", every: "", cron: "" });
+        await refreshAgentsPanel();
+        return;
+      }
+      const res = await postJson("/api/agents/input", { targets, text });
+      const failed = (res.results || []).filter(r => !r.ok);
+      statusEl.textContent = agentsNotice = res.ok
+        ? `Sent to ${targets.length} agent(s).`
+        : `Sent with errors: ${failed.map(f => `${f.machine}:${f.target} (${f.error})`).join(", ")}`;
+      if (res.ok) { prompt.value = ""; sync(); }
+    } finally { button.disabled = false; }
+  };
+  button.addEventListener("click", submit);
+  prompt.addEventListener("keydown", ev => { if (ev.key === "Enter") submit(); });
+  sync();
+  return h("div", { class: "send-box" },
+    h("div", { class: "send-line" }, prompt, button),
+    h("div", { class: "sched-line" },
+      h("span", {}, "Repeat:"),
+      h("label", {}, "every", every, "minutes"),
+      h("span", { class: "meta" }, "or"),
+      h("label", {}, "cron", h("span", { class: "cron-field" }, cron, iconBtn)),
+      h("label", {}, h("span", { class: "switch" }, idle, h("span", {})), "Run only when idle"),
+      h("span", { class: "meta" }, "Leave both empty to send once now. Cron uses this computer's local time.")));
+}
+function fmtShort(iso) {   // compact: a time for today, else a date
+  const d = iso ? new Date(iso) : null;
+  if (!d || isNaN(d)) return "";
+  return d.toDateString() === new Date().toDateString()
+    ? d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+    : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+function fmtLocal(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return isNaN(d) ? iso : d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+/* ---------------------------------------------------------------- cron builder dialog */
+const CRON_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+function parseCron(expr) {
+  const f = (expr || "").trim().split(/\s+/);
+  const num = s => /^\d+$/.test(s) ? Number(s) : null;
+  const pad = v => String(v).padStart(2, "0");
+  const base = { freq: "daily", step: 15, minute: 0, time: "09:00", days: [1, 2, 3, 4, 5], dom: 1 };
+  if (f.length !== 5) return base;
+  const [mi, ho, dom, mon, dow] = f;
+  const step = /^\*\/(\d+)$/.exec(mi);
+  if (step && ho === "*" && dom === "*" && mon === "*" && dow === "*") return { ...base, freq: "minutes", step: Number(step[1]) };
+  if (num(mi) !== null && ho === "*" && dom === "*" && mon === "*" && dow === "*") return { ...base, freq: "hourly", minute: num(mi) };
+  if (num(mi) === null || num(ho) === null || mon !== "*") return base;
+  const time = `${pad(num(ho))}:${pad(num(mi))}`;
+  if (dom === "*" && dow === "*") return { ...base, freq: "daily", time };
+  if (dom === "*") {
+    const days = new Set();
+    for (const part of dow.split(",")) {
+      const r = /^(\d)(?:-(\d))?$/.exec(part);
+      if (!r) return base;
+      for (let d = Number(r[1]); d <= Number(r[2] ?? r[1]); d++) days.add(d % 7);
+    }
+    return { ...base, freq: "weekly", time, days: [...days].sort() };
+  }
+  if (num(dom) !== null && dow === "*") return { ...base, freq: "monthly", time, dom: num(dom) };
+  return base;
+}
+function buildCron(s) {
+  const [hh, mm] = (s.time || "09:00").split(":").map(Number);
+  if (s.freq === "minutes") return `*/${Math.max(1, Math.min(59, s.step | 0))} * * * *`;
+  if (s.freq === "hourly") return `${Math.max(0, Math.min(59, s.minute | 0))} * * * *`;
+  if (s.freq === "weekly") return `${mm} ${hh} * * ${(s.days.length ? s.days : [1]).join(",")}`;
+  if (s.freq === "monthly") return `${mm} ${hh} ${Math.max(1, Math.min(31, s.dom | 0))} * *`;
+  return `${mm} ${hh} * * *`;
+}
+function describeCron(s) {
+  const at = ` at ${s.time}`;
+  if (s.freq === "minutes") return `Every ${s.step} minute${s.step == 1 ? "" : "s"}`;
+  if (s.freq === "hourly") return `Every hour at minute ${s.minute}`;
+  if (s.freq === "weekly") return `Every ${(s.days.length ? s.days : [1]).map(d => CRON_DAYS[d]).join(", ")}${at}`;
+  if (s.freq === "monthly") return `Day ${s.dom} of every month${at}`;
+  return `Every day${at}`;
+}
+function openCronDialog(current, onUse) {
+  const s = parseCron(current);
+  const dlg = h("dialog", { class: "cron-dialog", "aria-label": "Build a cron schedule" });
+  const freq = h("select", {}, [["minutes", "Every N minutes"], ["hourly", "Every hour"], ["daily", "Every day"], ["weekly", "Every week"], ["monthly", "Every month"]]
+    .map(([v, t]) => h("option", { value: v }, t)));
+  freq.value = s.freq;
+  const step = h("input", { type: "number", min: "1", max: "59", value: String(s.step), style: "width:70px" });
+  const minute = h("input", { type: "number", min: "0", max: "59", value: String(s.minute), style: "width:70px" });
+  const time = h("input", { type: "time", value: s.time });
+  const dom = h("input", { type: "number", min: "1", max: "31", value: String(s.dom), style: "width:70px" });
+  const dayBoxes = CRON_DAYS.map((name, i) => { const c = h("input", { type: "checkbox", value: String(i) }); c.checked = s.days.includes(i); return c; });
+  const days = h("div", { class: "days" }, ...dayBoxes.map((c, i) => h("label", {}, c, CRON_DAYS[i])));
+  const rows = {
+    step: h("div", { class: "row" }, "Every", step, "minutes"),
+    minute: h("div", { class: "row" }, "At minute", minute, "of each hour"),
+    days: h("div", { class: "row" }, "On", days),
+    dom: h("div", { class: "row" }, "On day", dom, "of the month"),
+    time: h("div", { class: "row" }, "At", time, h("span", { class: "meta" }, "local time")),
+  };
+  const code = h("code", {});
+  const words = h("div", { class: "meta", style: "margin-top:4px" });
+  const read = () => ({ freq: freq.value, step: Number(step.value) || 1, minute: Number(minute.value) || 0, time: time.value || "09:00",
+    dom: Number(dom.value) || 1, days: dayBoxes.filter(c => c.checked).map(c => Number(c.value)) });
+  const update = () => {
+    const v = read();
+    rows.step.hidden = v.freq !== "minutes";
+    rows.minute.hidden = v.freq !== "hourly";
+    rows.days.hidden = v.freq !== "weekly";
+    rows.dom.hidden = v.freq !== "monthly";
+    rows.time.hidden = ["minutes", "hourly"].includes(v.freq);
+    code.textContent = buildCron(v);
+    words.textContent = describeCron(v);
+  };
+  dlg.addEventListener("input", update);
+  dlg.addEventListener("change", update);
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.append(
+    h("h3", {}, "Cron schedule"),
+    h("div", { class: "row" }, "Repeat", freq),
+    rows.step, rows.minute, rows.days, rows.dom, rows.time,
+    h("div", { class: "preview" }, "Cron: ", code, words),
+    h("div", { class: "actions" },
+      h("button", { class: "btn-sm", type: "button", onclick: () => dlg.close() }, "Cancel"),
+      h("button", { class: "btn", type: "button", onclick: () => { onUse(buildCron(read())); dlg.close(); } }, "Use this schedule")));
+  document.body.append(dlg);
+  update();
+  dlg.showModal();
 }
 function renderLaunchCard() {
   const opts = (agentsBundle && agentsBundle.options) || { machines: ["local"], agents: [], repos: [], accounts: [] };
@@ -447,33 +620,26 @@ function renderLaunchCard() {
 }
 function renderSchedulesCard() {
   const list = (agentsBundle && agentsBundle.schedules) || [];
-  const opts = (agentsBundle && agentsBundle.options) || { machines: ["local"], agents: [], repos: [], accounts: [] };
   const msg = h("div", { class: "meta", style: "margin-top:6px" });
-  const nameIn = h("input", { placeholder: "Schedule name" });
-  const mSel = h("select", {}, (opts.machines || ["local"]).map(m => h("option", { value: m }, m)));
-  const aSel = h("select", {}, (opts.agents || []).map(a => h("option", { value: a.id }, a.id)));
-  const rSel = h("select", {}, [h("option", { value: "" }, "(none)"), ...(opts.repos || []).map(r => h("option", { value: r.repo }, r.repo))]);
-  const everyIn = h("input", { type: "number", min: "1", placeholder: "Interval (min), e.g. 60" });
-  const cronIn = h("input", { placeholder: "Or cron: 0 9 * * 1-5" });
-  const promptIn = h("input", { placeholder: "Prompt / issue instructions" });
   return h("div", { class: "card" },
-    h("h3", {}, "Scheduled runs", h("span", { class: "chip" }, `${list.length}`)),
+    h("h3", {}, "Scheduled prompts", h("span", { class: "chip" }, `${list.length}`)),
+    h("p", { class: "meta" }, "Prompts sent on a schedule into running agents. Create one from the prompt box above: select agents, type the prompt, fill in Repeat."),
     list.length ? h("div", { class: "table-wrap" }, h("table", {},
-      h("tr", {}, ...["Name", "Cadence", "Target", "State", "Next run", "Last run", "Actions"].map(t => h("th", {}, t))),
+      h("tr", {}, ...["Prompt", "Agents", "Cadence", "State", "Next run", "Last run", "Actions"].map(t => h("th", {}, t))),
       list.map(s => {
-        const sp = s.spec || {};
         const cadence = s.cron ? `cron ${s.cron}` : `every ${s.interval_minutes}m`;
+        const targets = (s.targets || []).map(t => `${t.machine}:${t.target}`).join(", ");
         return h("tr", {},
-          h("td", {}, s.name),
-          h("td", {}, h("code", {}, cadence)),
-          h("td", {}, `${sp.machine || "local"} / ${sp.agent}${sp.repo ? " / " + sp.repo : ""}`),
+          h("td", { class: "wrap" }, s.prompt || s.name),
+          h("td", { class: "wrap" }, targets || h("span", { class: "err" }, "launch schedule (unsupported)")),
+          h("td", {}, h("code", {}, cadence), s.only_when_idle ? h("span", { class: "chip" }, "idle only") : null),
           h("td", {}, statusBadge(s.enabled ? "live" : "stale")),
-          h("td", {}, s.next_run_at ? s.next_run_at.slice(0, 16).replace("T", " ") : "—"),
-          h("td", {}, s.last_status ? `${s.last_status}${s.last_error ? ": " + s.last_error : ""}` : "never"),
+          h("td", {}, s.enabled ? fmtLocal(s.next_run_at) : "paused"),
+          h("td", { class: "wrap" }, s.last_status ? `${s.last_status}${s.last_error ? ": " + s.last_error : ""}` : "never"),
           h("td", {},
             h("button", { class: "btn-sm", onclick: async () => {
               const res = await postJson("/api/schedules/run", { id: s.id });
-              msg.textContent = res.ok ? `Ran ${s.name}.` : `Error: ${res.error}`;
+              msg.textContent = res.ok ? `Ran: ${res.schedule.last_status}.` : `Error: ${res.error}`;
               await refreshAgentsPanel();
             } }, "Run now"), " ",
             h("button", { class: "btn-sm", onclick: async () => {
@@ -485,35 +651,81 @@ function renderSchedulesCard() {
               await refreshAgentsPanel();
             } }, "Delete")));
       })))
-      : h("p", { class: "meta" }, "No scheduled runs configured."),
-    h("details", {}, h("summary", {}, "Add scheduled run"),
-      h("div", { class: "fleet-form" },
-        h("label", {}, "Name", nameIn),
-        h("label", {}, "Machine", mSel),
-        h("label", {}, "Agent", aSel),
-        h("label", {}, "Repo", rSel),
-        h("label", {}, "Every (minutes)", everyIn),
-        h("label", {}, "Cron (5 fields)", cronIn),
-        h("label", { class: "full" }, "Prompt", promptIn)),
-      h("div", { style: "margin-top:8px" }, h("button", { class: "btn-sm", onclick: async () => {
-        const res = await postJson("/api/schedules", {
-          name: nameIn.value.trim() || `${aSel.value} on ${mSel.value}`,
-          machine: mSel.value, agent: aSel.value, repo: rSel.value || null,
-          interval_minutes: everyIn.value ? Number(everyIn.value) : null,
-          cron: cronIn.value.trim() || null, prompt: promptIn.value.trim() || null,
-        });
-        msg.textContent = res.ok ? `Created schedule ${res.schedule.name}.` : `Error: ${res.error}`;
-        if (res.ok) await refreshAgentsPanel();
-      } }, "Create schedule"))),
+      : h("p", { class: "meta" }, "No scheduled prompts yet."),
     msg);
 }
-function renderAgents(data) {
+function renderAgents(data, { force = false } = {}) {
   agentsBundle = data || agentsBundle;
   const sec = $("#tab-agents");
+  // The 30 s auto-refresh must not wipe a prompt being typed or close the cron builder.
+  const busy = document.querySelector("dialog.cron-dialog[open]") || document.activeElement?.closest?.("#tab-agents .send-box");
+  if (busy && !force && data) return;
   fill(sec,
-    h("p", { class: "meta" }, "Live ", h("code", {}, "herdr"), " agents across local and SSH machines, interactive launching with ", h("code", {}, "workspace/project-location.json"), " checkouts, and recurring scheduled runs."),
+    h("p", { class: "meta" }, "Live ", h("code", {}, "herdr"), " agents across local and SSH machines, interactive launching with ", h("code", {}, "workspace/project-location.json"), " checkouts, and prompts sent into running agents now or on a schedule."),
     renderLiveAgentsCard(),
-    h("div", { class: "grid" }, renderLaunchCard(), renderSchedulesCard()));
+    h("div", { class: "grid" }, renderLaunchCard(), renderCloudCard(), renderSchedulesCard()));
+}
+/* Cloud agents: sessions hosted by the AI labs (state/cloud.json, refreshed every 2 min). */
+let cloudBundle = null;
+function renderCloud(data) {
+  cloudBundle = data;
+  const el = $("#cloud-card");
+  if (el) el.replaceWith(renderCloudCard());
+}
+// Opens the session as a new tab in the herdr workspace "cloud" (created on first use), attached
+// with the provider's own CLI: kiro-cli chat --resume-id, claude --cloud, codex cloud.
+function openInHerdr(provider, t, msg) {
+  const btn = h("button", { class: "btn-sm", title: "Open this session in a new tab of the herdr workspace \"cloud\"", onclick: async () => {
+    btn.disabled = true; msg.textContent = `Opening ${t.title || t.id} in herdr…`;
+    try {
+      const res = await postJson("/api/cloud/open", { provider, id: t.id, title: t.title, url: t.url });
+      msg.textContent = res.ok ? `Opened in herdr workspace "${res.workspace}": ${res.command}` : `Error: ${res.error}`;
+    } finally { btn.disabled = false; }
+  } }, "Open in herdr");
+  return btn;
+}
+function renderCloudCard() {
+  const data = cloudBundle;
+  const msg = h("div", { class: "meta", style: "margin-top:6px" });
+  const refresh = h("button", { class: "btn-sm", onclick: async () => {
+    refresh.disabled = true; msg.textContent = "Reading cloud sessions…";
+    await fetch("/api/refresh?what=cloud", { method: "POST" });
+    setTimeout(async () => { renderCloud(await api("cloud")); }, 6000);
+  } }, "Refresh");
+  const head = h("div", { class: "links", style: "justify-content:space-between;align-items:center" },
+    h("h3", { style: "margin:0" }, "Cloud agents"), refresh);
+  if (!data || data.missing)
+    return h("div", { class: "card", id: "cloud-card" }, head,
+      h("p", { class: "meta" }, "No cloud snapshot yet; it is collected in the background, or run ", h("code", {}, "uv run aao collect cloud"), "."), msg);
+  const blocks = (data.providers || []).map(p => {
+    const counts = Object.entries(p.counts || {}).map(([k, v]) => `${v} ${k}`).join(", ") || "no sessions";
+    const tasks = (p.tasks || []).slice(0, 8);
+    const hasRepo = tasks.some(t => t.repo), hasTime = tasks.some(t => t.updated_at);
+    const readClaude = p.provider === "claude" ? h("button", { class: "btn-sm", title: "Opens your saved claude.ai login in Chrome and reads the Claude Code session list", onclick: async ev => {
+      ev.currentTarget.disabled = true; msg.textContent = "Reading claude.ai/code (opens Chrome)…";
+      const res = await postJson("/api/cloud/claude-refresh", {});
+      msg.textContent = res.ok ? `Read ${res.tasks.length} Claude Code cloud session(s).` : `Error: ${res.error}`;
+      renderCloud(await api("cloud"));
+    } }, "Read claude.ai") : p.provider === "codex" ? h("button", { class: "btn-sm", title: "Opens your saved chatgpt.com login in Chrome and reads the Codex cloud threads (codex cloud list only shows legacy tasks)", onclick: async ev => {
+      ev.currentTarget.disabled = true; msg.textContent = "Reading chatgpt.com Codex (opens Chrome)…";
+      const res = await postJson("/api/cloud/codex-refresh", {});
+      msg.textContent = res.ok ? `Read ${res.tasks.length} Codex cloud thread(s).` : `Error: ${res.error}`;
+      renderCloud(await api("cloud"));
+    } }, "Read chatgpt.com") : null;
+    return h("div", { class: "cloud-provider" },
+      h("div", { class: "links", style: "justify-content:space-between;align-items:center;margin-top:10px" },
+        h("b", {}, p.label), h("span", {}, statusBadge(p.status), " ", h("span", { class: "meta" }, counts), " ", readClaude)),
+      p.error ? h("div", { class: "meta" }, p.error) : null,
+      tasks.length ? h("div", { class: "table-wrap" }, h("table", {},
+        h("tr", {}, ...["Session", "State", hasRepo ? "Repo" : null, hasTime ? "Updated" : null, ""].filter(t => t !== null).map(t => h("th", {}, t))),
+        tasks.map(t => h("tr", {},
+          h("td", { class: "wrap" }, t.url ? h("a", { href: t.url, target: "_blank", rel: "noopener" }, t.title || t.id) : (t.title || t.id)),
+          h("td", {}, t.state), hasRepo ? h("td", { class: "wrap" }, t.repo || "") : null,
+          hasTime ? h("td", { title: t.updated_at ? fmtLocal(t.updated_at) : "" }, fmtShort(t.updated_at)) : null,
+          h("td", {}, openInHerdr(p.provider, t, msg)))))) : null);
+  });
+  return h("div", { class: "card", id: "cloud-card" }, head,
+    h("div", { class: "meta" }, `Updated ${fmtLocal(data.collected_at)}`), ...blocks, msg);
 }
 function renderMachines(data) {
   const sec = $("#tab-machines");
@@ -521,13 +733,8 @@ function renderMachines(data) {
   const out = [];
   const hosts = ["local", "ssh"].flatMap(cls => data.machines.filter(m => m.class === cls));
   if (hosts.length) {
-    out.push(h("div", { class: "class-title" }, "This computer & SSH machines (herdr)"));
+    out.push(h("div", { class: "class-title" }, "This computer & SSH machines"));
     out.push(h("div", { class: "grid host-grid" }, hosts.map(hostCard)));
-  }
-  const cloud = data.machines.filter(m => m.class === "cloud");
-  if (cloud.length) {
-    out.push(h("div", { class: "class-title" }, "Cloud agents (AI labs)"));
-    out.push(h("div", { class: "grid" }, cloud.map(cloudCard)));
   }
   if (data.herdr_error) out.push(h("p", { class: "err" }, "herdr: " + data.herdr_error));
   fill(sec, ...out);
@@ -536,7 +743,8 @@ function hostCard(m) {
   const host = m.host || {};
   const mem = host.memory || {};
   const memPct = mem.total ? 100 * (1 - mem.available / mem.total) : null;
-  const cards = [h("h3", {}, m.label, h("span", { class: "chip" }, m.class)),
+  const herdrChip = m.class === "ssh" ? h("span", { class: "chip", title: "Whether herdr runs on this machine" }, m.herdr_supported ? "herdr" : "no herdr") : null;
+  const cards = [h("h3", {}, m.label, h("span", { class: "chip" }, m.class), herdrChip),
     h("div", { class: "sub" }, statusBadge(m.status), host.os ? `  ·  ${host.os} ${host.arch || ""} · ${host.cpu_count || "?"} CPUs · up ${Math.round((host.uptime_seconds || 0) / 86400)}d` : "",
       m.target && m.target !== m.label ? `  ·  ssh ${m.target}` : "")];
   if (m.error) cards.push(h("div", { class: "err" }, m.error));
@@ -545,6 +753,10 @@ function hostCard(m) {
     cards.push(meter("RAM", memPct, `${fmtGiB(mem.available)} free of ${fmtGiB(mem.total)}`));
     for (const d of host.disks || []) cards.push(meter("Disk " + d.mount, 100 * d.used / d.total, `${fmtGiB(d.free)} free`));
     for (const g of host.gpus || []) cards.push(...gpuMeters(g));
+  }
+  if (m.herdr_supported === false) {
+    cards.push(h("div", { class: "empty" }, "herdr is not installed here, so no agent panes are read."));
+    return h("div", { class: "card" }, cards);
   }
   const ag = (m.herdr || {}).agents || [];
   const counts = Object.entries((m.herdr || {}).counts || {}).map(([k, v]) => `${v} ${k}`).join(", ");
@@ -563,17 +775,6 @@ function gpuMeters(g) {
   const facts = [g.driver ? "driver " + g.driver : "", !meters.length && g.memory_total ? fmtGiB(g.memory_total) : "",
     !meters.length ? "no load data from the OS" : ""].filter(Boolean).join(" · ");
   return [h("div", { class: "gpu-name" }, h("b", {}, "GPU"), " ", g.name, facts ? h("span", { class: "meta" }, " · " + facts) : null), ...meters];
-}
-function cloudCard(m) {
-  const counts = Object.entries(m.counts || {}).map(([k, v]) => `${v} ${k}`).join(", ") || "no tasks";
-  const tasks = (m.tasks || []).slice(0, 8);
-  return h("div", { class: "card" },
-    h("h3", {}, m.label, h("span", { class: "chip" }, "cloud")),
-    h("div", { class: "sub" }, statusBadge(m.status), "  ·  ", counts),
-    m.error ? h("div", { class: m.status === "untracked" ? "meta" : "err" }, m.error) : null,
-    tasks.length ? h("div", { class: "table-wrap" }, h("table", {}, h("tr", {}, h("th", {}, "Task"), h("th", {}, "State"), h("th", {}, "Repo")),
-      tasks.map(t => h("tr", {}, h("td", { class: "wrap" }, t.url ? h("a", { href: t.url, target: "_blank", rel: "noopener" }, t.title || t.id) : (t.title || t.id)), h("td", {}, t.state), h("td", {}, t.repo || ""))))) : null,
-    h("details", {}, h("summary", {}, "Dispatch"), h("code", { style: "font-size:12px;overflow-wrap:anywhere" }, m.dispatch)));
 }
 
 /* ------------------------------------------------------------------ quotas */
@@ -655,7 +856,7 @@ function nextResets(accounts) {
         : left == null && w.remaining != null && w.limit == null ? h("span", {}, h("b", {}, w.label || fmtInt(w.remaining)), " left")
         // One subscription behind several providers (Google AI: Gemini, Flow, Antigravity) is valued once.
         : pp?.included_in ? h("span", {}, `Included in ${PLAN_VENDORS[pp.vendor] || pp.vendor} ${pp.plan}, valued on ${PROVIDER_NAMES[pp.included_in] || pp.included_in}`)
-        : price == null ? h("span", {}, a.plan ? `No price for plan ${a.plan} in data/plan_prices.json` : "Plan unknown: set the .env account PLAN")
+        : price == null ? h("span", {}, a.plan ? `No price for plan ${a.plan} in data/plan_prices.json` : "Plan unknown: set the account plan in config.json")
         : price === 0 ? h("span", {}, "Free plan, no subscription value")
         : left == null ? h("span", {}, `Plan worth ${fmtMoney(weekly, cur)} a week`)
         : h("span", {}, h("b", {}, "≈ " + fmtMoney(weekly * left / 100, cur)), ` of ${fmtMoney(weekly, cur)}/week still unused`);
@@ -965,11 +1166,13 @@ function renderPrices(data) {
 }
 
 /* -------------------------------------------------------------------- boot */
-const RENDER = { projects: renderProjects, agents: renderAgents, machines: renderMachines, quotas: renderQuotas, usage: renderUsage, "free-tokens": renderFree, prices: renderPrices };
+const RENDER = { projects: renderProjects, agents: renderAgents, cloud: renderCloud, machines: renderMachines, quotas: renderQuotas, usage: renderUsage, "free-tokens": renderFree, prices: renderPrices };
 async function load() {
-  const keys = Object.keys(RENDER);
-  const results = await Promise.all(keys.map(api));
-  Object.values(RENDER).forEach((fn, i) => fn(results[i]));
+  // Draw each tab as soon as its own data arrives: snapshot tabs answer in milliseconds, while the
+  // Agents tab asks every herdr machine live over SSH and takes seconds.
+  if (!agentsBundle && !$("#tab-agents").childElementCount)
+    $("#tab-agents").replaceChildren(h("p", { class: "meta" }, "Asking herdr for running agents on every machine…"));
+  await Promise.all(Object.entries(RENDER).map(async ([name, fn]) => fn(await api(name))));
   $("#updated").textContent = "Updated " + new Date().toLocaleTimeString() + " · auto-refresh every 30 s";
 }
 document.querySelectorAll("nav [data-tab]").forEach(b => b.addEventListener("click", () => {
@@ -978,7 +1181,7 @@ document.querySelectorAll("nav [data-tab]").forEach(b => b.addEventListener("cli
   document.querySelectorAll("main section").forEach(x => { x.hidden = x.id !== "tab-" + b.dataset.tab; });
   try { localStorage.setItem("aao-tab", b.dataset.tab); } catch {}
 }));
-const TAB_COLLECTOR = { machines: "machines", quotas: "quotas", usage: "usage" };
+const TAB_COLLECTOR = { machines: "machines", agents: "cloud", quotas: "quotas", usage: "usage" };
 $("#refresh").addEventListener("click", async () => {
   const btn = $("#refresh");
   const activeTab = document.querySelector('nav [data-tab][aria-selected="true"]')?.dataset.tab || "projects";

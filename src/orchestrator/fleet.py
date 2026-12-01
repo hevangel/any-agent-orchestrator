@@ -1,7 +1,8 @@
-"""Live herdr agent control, interactive launching, and scheduled runs."""
+"""Live herdr agent control, interactive launching, and scheduled prompts into running agents."""
 
 from __future__ import annotations
 
+import os
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -25,12 +26,15 @@ def _machine_arg(machine):
 
 def list_agents(machine=None):
     """Query live running herdr agents on one machine or across local + all SSH machines."""
+    from concurrent.futures import ThreadPoolExecutor
+
     targets = [machine] if machine else ["local", *[m["label"] for m in machines.herdr_machines()[0] if m.get("label")]]
+    # Each remote answers in 1-3 s over SSH; ask them all at once so the slowest one sets the wait.
+    with ThreadPoolExecutor(max_workers=max(1, min(16, len(targets)))) as pool:
+        answers = list(pool.map(lambda label: drivers._herdr(_machine_arg(label), "agent", "list", timeout=20), targets))
     rows = []
     errors = {}
-    for label in targets:
-        m_arg = _machine_arg(label)
-        ok, data, err = drivers._herdr(m_arg, "agent", "list", timeout=20)
+    for label, (ok, data, err) in zip(targets, answers):
         if not ok:
             errors[label] = err or "herdr agent list failed"
             continue
@@ -67,9 +71,15 @@ def send_agent_input(target, text, machine=None, keys=False):
         if not ok:
             ok, _, err = drivers._herdr(m_arg, "pane", "send-keys", target, *parts, timeout=20)
         return {"ok": ok, "error": err}
-    ok, _, err = drivers._herdr(m_arg, "agent", "prompt", target, text, "--wait", "--timeout", "1000", timeout=20)
-    if not ok:
+    # No --wait: herdr types and submits the prompt before any wait starts, so a wait that times out
+    # (the agent is still busy, or slow to show "working") is not a failed send. Typing the text again
+    # after such an error left a second copy in the agent's input box.
+    ok, _, err = drivers._herdr(m_arg, "agent", "prompt", target, text, timeout=20)
+    if not ok and "agent_not_found" in (err or ""):
+        # a plain pane herdr does not see as an agent: type the text and submit it
         ok, _, err = drivers._herdr(m_arg, "pane", "send-text", target, text, timeout=20)
+        if ok:
+            ok, _, err = drivers._herdr(m_arg, "pane", "send-keys", target, "Enter", timeout=20)
     return {"ok": ok, "error": err}
 
 
@@ -207,7 +217,7 @@ def launch_agent(agent, machine="local", cwd=None, repo=None, worktree_branch=No
         issue_prefix = f"Work on GitHub issue {issue}."
         full_prompt = f"{issue_prefix}\n\n{full_prompt}".strip()
     if full_prompt:
-        ok, _, err = drivers._herdr(m_arg, "agent", "prompt", launched_name, full_prompt, "--wait", "--timeout", "1000", timeout=20)
+        ok, _, err = drivers._herdr(m_arg, "agent", "prompt", launched_name, full_prompt, timeout=20)
         if not ok:
             raise RuntimeError(err or "failed to send initial prompt")
 
@@ -223,6 +233,87 @@ def launch_agent(agent, machine="local", cwd=None, repo=None, worktree_branch=No
         "worktree_branch": worktree_branch,
         "account": selected.id if selected else None,
     }
+
+
+# ------------------------------------------------------------- cloud sessions in herdr
+
+CLOUD_WORKSPACE = "cloud"   # herdr workspace that holds one tab per opened cloud session
+
+
+def cloud_open_command(provider, session_id, url=None, trust_folders=True):
+    """The interactive command (agents.json CLI id, args) that attaches to an existing cloud session."""
+    if provider == "kiro":
+        # --resume-id detects a cloud session ID by itself; --trust-workspace answers Kiro's
+        # "Trust this workspace?" for this launch only (agents.json permission flag)
+        return "kiro", ["chat", "--resume-id", session_id, *(["--trust-workspace"] if trust_folders else [])]
+    if provider == "claude":
+        return "claude", ["--cloud", url or session_id]       # attach by session ID or claude.ai/code URL
+    if provider == "codex":
+        return "codex", ["cloud"]   # Codex has no attach for one task: open its cloud task browser
+    raise ValueError(f"unknown cloud provider {provider!r}")
+
+
+def _herdr_result(data):
+    return data.get("result") if isinstance((data or {}).get("result"), dict) else (data or {})
+
+
+def open_cloud_session(provider, session_id, title=None, url=None):
+    """Open a cloud session in a new tab of the local herdr workspace "cloud" (created if missing)."""
+    if not session_id and provider != "codex":
+        raise ValueError("a session id is required")
+    trust = config.Settings().get("AAO_TRUST_FOLDERS", "1") != "0"
+    cli, args = cloud_open_command(provider, session_id, url, trust_folders=trust)
+    label = (title or session_id or provider)[:40]
+    # A cloud session runs remotely, so the local folder only matters for trust prompts: use home.
+    home = os.path.expanduser("~")
+    ok, listed, err = drivers._herdr(None, "workspace", "list", timeout=20)
+    if not ok:
+        raise RuntimeError(err or "herdr workspace list failed")
+    workspace = next((w for w in _herdr_result(listed).get("workspaces") or []
+                      if w.get("label") == CLOUD_WORKSPACE), None)
+    if workspace:
+        ok, made, err = drivers._herdr(None, "tab", "create", "--workspace", workspace["workspace_id"],
+                                       "--label", label, "--cwd", home, "--no-focus", timeout=30)
+        if not ok:
+            raise RuntimeError(err or "herdr tab create failed")
+        res = _herdr_result(made)
+        ws_id = workspace["workspace_id"]
+    else:
+        ok, made, err = drivers._herdr(None, "workspace", "create", "--no-focus", "--label", CLOUD_WORKSPACE,
+                                       "--cwd", home, timeout=30)
+        if not ok:
+            raise RuntimeError(err or "herdr workspace create failed")
+        res = _herdr_result(made)
+        ws_id = (res.get("workspace") or {}).get("workspace_id")
+        tab_id = (res.get("tab") or {}).get("tab_id") or (res.get("workspace") or {}).get("active_tab_id")
+        if tab_id:
+            drivers._herdr(None, "tab", "rename", tab_id, label, timeout=20)
+    pane = (res.get("root_pane") or {}).get("pane_id")
+    if not pane:
+        raise RuntimeError("herdr did not return a pane for the new tab")
+    binary = config.catalog()[cli]["binary"]
+    command = " ".join([binary, *(_quote(a) for a in args)])
+    name = None
+    if provider == "codex":
+        # the cloud task browser is not an agent herdr can detect: run it as a plain command
+        ok, _, err = drivers._herdr(None, "pane", "run", pane, command, timeout=30)
+        if not ok:
+            raise RuntimeError(err or "herdr pane run failed")
+    else:
+        # a named herdr agent: it shows under Running agents, and known startup screens (Claude's
+        # folder trust) are answered from agents.json startup_forms
+        name, err, _, _ = drivers.start_interactive(cli, None, pane, args,
+                                                    name=f"cloud-{provider}-{re.sub(r'[^A-Za-z0-9]', '', session_id)[-8:]}",
+                                                    trust_folders=trust)
+        if err:
+            raise RuntimeError(err)
+    return {"ok": True, "workspace": CLOUD_WORKSPACE, "workspace_id": ws_id, "pane_id": pane,
+            "agent_name": name, "command": command}
+
+
+def _quote(arg):
+    """Quote one argument for the pane's shell (pwsh on Windows, sh elsewhere): ids and URLs only."""
+    return arg if re.fullmatch(r"[A-Za-z0-9_./:@%?=&+-]+", arg) else "'" + arg.replace("'", "''") + "'"
 
 
 # ------------------------------------------------------------- scheduled runs
@@ -251,8 +342,11 @@ def _parse_cron_field(expr, lo, hi):
     return vals
 
 
-def next_cron_time(cron_expr, after=None):
-    """Compute the next UTC datetime matching a 5-field cron expression."""
+def next_cron_time(cron_expr, after=None, tz=None):
+    """Next time matching a 5-field cron expression (min hour dom mon dow), as a UTC datetime.
+
+    The fields are read in `tz`, by default this computer's local time zone (DST included).
+    """
     fields = cron_expr.strip().split()
     if len(fields) != 5:
         raise ValueError("cron expression must have 5 fields: min hour dom mon dow")
@@ -267,9 +361,11 @@ def next_cron_time(cron_expr, after=None):
     cur = (after or _now()).astimezone(timezone.utc).replace(second=0, microsecond=0) + timedelta(minutes=1)
     limit = cur + timedelta(days=366)
     while cur < limit:
+        local = cur.astimezone(tz) if tz else cur.astimezone()
         # Python weekday(): Mon=0..Sun=6 -> cron Sun=0, Mon=1..Sat=6
-        cron_dow = (cur.weekday() + 1) % 7
-        if cur.month in mons and cur.day in doms and cron_dow in dows and cur.hour in hours and cur.minute in mins:
+        cron_dow = (local.weekday() + 1) % 7
+        if (local.month in mons and local.day in doms and cron_dow in dows
+                and local.hour in hours and local.minute in mins):
             return cur
         cur += timedelta(minutes=1)
     raise ValueError(f"no matching time within 1 year for {cron_expr!r}")
@@ -294,44 +390,58 @@ def save_schedules(schedules, path=None):
     write_json(path or SCHEDULES_FILE, {"schema": SCHEDULES_SCHEMA, "schedules": schedules})
 
 
-def create_schedule(name, agent, machine="local", interval_minutes=None, cron=None,
-                    cwd=None, repo=None, worktree_branch=None, account=None,
-                    prompt=None, issue=None, permission=None, model=None, path=None):
+IDLE_STATES = {"idle", "done"}   # herdr agent_status values that mean "waiting for a prompt"
+
+
+def _normalize_targets(targets):
+    """`machine:target` strings or {machine, target} objects -> [{machine, target}]."""
+    found = []
+    for item in targets or []:
+        if isinstance(item, str):
+            machine, sep, target = item.partition(":")
+            if not sep:
+                machine, target = "local", item
+        else:
+            machine, target = item.get("machine"), item.get("target")
+        target = (target or "").strip()
+        if target:
+            found.append({"machine": (machine or "local").strip() or "local", "target": target})
+    return found
+
+
+def create_schedule(prompt, targets, interval_minutes=None, cron=None, only_when_idle=False, name=None, path=None):
+    """A recurring prompt sent into running herdr agents. It never launches a new agent."""
+    prompt = (prompt or "").strip()
+    if not prompt:
+        raise ValueError("a prompt is required")
+    targets = _normalize_targets(targets)
+    if not targets:
+        raise ValueError("select at least one running agent")
+    cron = (cron or "").strip() or None
     if not cron and not interval_minutes:
-        raise ValueError("specify either interval_minutes or cron")
+        raise ValueError("specify either every N minutes or a cron expression")
     if cron:
         next_cron_time(cron)
-    if interval_minutes is not None and int(interval_minutes) <= 0:
+    elif int(interval_minutes) <= 0:
         raise ValueError("interval_minutes must be > 0")
-    meta = config.catalog().get(agent)
-    if not meta or not meta.get("herdr_kind"):
-        raise ValueError(f"{agent} has no herdr_kind in agents.json")
 
     now = _now()
+    who = ", ".join(f"{t['machine']}:{t['target']}" for t in targets[:3]) + (" ..." if len(targets) > 3 else "")
     entry = {
         "id": f"sched-{uuid.uuid4().hex[:8]}",
-        "name": name or f"{agent} on {machine or 'local'}",
+        "name": (name or "").strip() or f"{prompt[:40]} -> {who}",
         "enabled": True,
-        "interval_minutes": int(interval_minutes) if interval_minutes else None,
-        "cron": cron.strip() if cron else None,
-        "spec": {
-            "agent": agent,
-            "machine": machine or "local",
-            "cwd": cwd,
-            "repo": repo,
-            "worktree_branch": worktree_branch,
-            "account": account,
-            "prompt": prompt,
-            "issue": issue,
-            "permission": permission,
-            "model": model,
-        },
+        "interval_minutes": None if cron else int(interval_minutes),
+        "cron": cron,
+        "only_when_idle": bool(only_when_idle),
+        "prompt": prompt,
+        "targets": targets,
         "created_at": now.isoformat(),
         "next_run_at": None,
         "last_run_at": None,
         "last_status": None,
         "last_error": None,
-        "last_agent_name": None,
+        "last_results": [],
         "run_count": 0,
     }
     entry["next_run_at"] = _compute_next_run(entry, now)
@@ -362,21 +472,57 @@ def delete_schedule(schedule_id, path=None):
     return True
 
 
+def _agent_statuses(machines_needed):
+    """{(machine, name-or-pane): status} for the running agents on the given machines."""
+    statuses = {}
+    for machine in sorted(machines_needed):
+        for a in list_agents(machine).get("agents") or []:
+            for key in (a.get("name"), a.get("pane_id")):
+                if key:
+                    statuses[(machine, key)] = a.get("status") or "unknown"
+    return statuses
+
+
 def _execute_schedule(s):
     now = _now()
     s["last_run_at"] = now.isoformat()
     s["next_run_at"] = _compute_next_run(s, now)
     s["run_count"] = int(s.get("run_count") or 0) + 1
-    try:
-        res = launch_agent(**{k: v for k, v in (s.get("spec") or {}).items() if v is not None})
-        s["last_status"] = "launched"
-        s["last_error"] = None
-        s["last_agent_name"] = res.get("agent_name")
-        return {"ok": True, "result": res, "schedule": s}
-    except Exception as exc:
-        s["last_status"] = "error"
-        s["last_error"] = str(exc)
-        return {"ok": False, "error": str(exc), "schedule": s}
+    if not s.get("targets"):
+        s["last_status"], s["last_results"] = "error", []
+        s["last_error"] = ("this schedule launches a new agent, which is no longer supported; "
+                           "delete it and schedule a prompt into running agents instead")
+        return {"ok": False, "error": s["last_error"], "results": [], "schedule": s}
+    idle_only = bool(s.get("only_when_idle"))
+    statuses = _agent_statuses({t["machine"] for t in s["targets"]}) if idle_only else {}
+    results = []
+    for t in s["targets"]:
+        row = {"machine": t["machine"], "target": t["target"]}
+        if idle_only:
+            status = statuses.get((t["machine"], t["target"]))
+            if status is None:
+                results.append({**row, "ok": False, "skipped": False, "error": "agent is not running"})
+                continue
+            if status not in IDLE_STATES:
+                results.append({**row, "ok": True, "skipped": True, "status": status})
+                continue
+        res = send_agent_input(t["target"], s.get("prompt") or "", machine=t["machine"])
+        results.append({**row, "ok": res["ok"], "skipped": False, "error": res.get("error")})
+    sent = sum(1 for r in results if r["ok"] and not r["skipped"])
+    skipped = sum(1 for r in results if r["skipped"])
+    failed = [r for r in results if not r["ok"]]
+    if failed and not sent:
+        status = "error"
+    elif failed or (sent and skipped):
+        status = "partial"
+    elif skipped:
+        status = "skipped (busy)"
+    else:
+        status = "sent"
+    s["last_status"] = status
+    s["last_error"] = "; ".join(f"{r['machine']}:{r['target']}: {r.get('error') or 'failed'}" for r in failed) or None
+    s["last_results"] = results
+    return {"ok": not failed, "error": s["last_error"], "results": results, "schedule": s}
 
 
 def run_schedule_now(schedule_id, path=None):

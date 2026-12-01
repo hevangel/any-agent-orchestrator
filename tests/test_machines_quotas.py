@@ -36,14 +36,57 @@ def test_herdr_agent_summary():
 
 
 def test_cloud_normalizers():
-    copilot = machines.normalize_copilot([{"id": "t1", "name": "Fix", "state": "COMPLETED",
-                                           "repository": {"nameWithOwner": "o/r"}, "pullRequestUrl": "https://pr"}])
-    assert copilot[0]["state"] == "completed" and copilot[0]["repo"] == "o/r"
+    assert set(machines.CLOUD_PROVIDERS) == {"codex", "claude", "kiro"}
     codex = machines.normalize_codex({"tasks": [{"id": "c1", "title": "T", "status": {"state": "ready"}}]})
     assert codex[0]["state"] == "ready"
-    cursor = machines.normalize_cursor({"agents": [{"id": "bc1", "name": "A", "status": "RUNNING",
-                                                    "source": {"repository": "https://github.com/o/r"}}]})
-    assert cursor[0]["state"] == "running"
+    # kiro-cli chat --list-sessions --format json: local sessions per cwd, cloud ones account-wide
+    kiro = machines.normalize_kiro([
+        {"cwd": "C:\\x", "sessions": [{"sessionId": "l1", "title": "local", "executionTarget": "local", "status": "idle"}]},
+        {"cwd": "", "sessions": [
+            {"sessionId": "k1", "title": "Older", "updatedAt": "2026-11-29T23:12:41Z", "executionTarget": "cloud-sandbox", "status": "idle"},
+            {"sessionId": "k2", "title": "Newer", "updatedAt": "2026-11-30T04:44:17Z", "executionTarget": "cloud-sandbox", "status": "running"}]}])
+    assert [t["id"] for t in kiro] == ["k2", "k1"] and kiro[0]["state"] == "running"
+    assert kiro[0]["url"] == "https://app.kiro.dev/session/k2"
+    claude = machines.normalize_claude_web({"sections": [
+        {"items": [{"id": "s1", "type": "code", "title": "Fix", "status": "Merged", "runs_on": "cloud",
+                    "url": "https://claude.ai/code/s1"}]},
+        {"items": [{"id": "s1", "type": "code", "title": "Fix", "runs_on": "cloud"},
+                   {"id": "s2", "type": "code", "title": "Mine", "runs_on": "machine"},
+                   {"id": "c3", "type": "chat", "title": "Chat"}]}]})
+    assert [(t["id"], t["state"], t["url"]) for t in claude] == [("s1", "merged", "https://claude.ai/code/s1")]
+
+
+def test_claude_cloud_reads_the_cached_web_listing(tmp_path, monkeypatch):
+    import orchestrator.state as state
+    monkeypatch.setattr(state, "STATE_DIR", tmp_path)
+    tasks, error = machines.cloud_claude()
+    assert tasks == [] and "cannot list" in error
+    (tmp_path / machines.CLAUDE_CLOUD_FILE).write_text('{"tasks": [{"id": "s1", "state": "idle"}]}', encoding="utf-8")
+    assert machines.cloud_claude() == ([{"id": "s1", "state": "idle"}], None)
+
+
+def test_codex_web_keeps_cloud_threads():
+    tasks = machines.normalize_codex_web({"ok": True, "threads": [
+        {"id": "t1", "title": "Slopman-e", "runsOn": "cloud", "active": False, "url": "https://chatgpt.com/local/t1"},
+        {"id": "t2", "title": "Busy", "runsOn": "cloud", "active": True, "url": "https://chatgpt.com/local/t2"},
+        {"id": "t3", "title": "Remote", "runsOn": "remote", "url": "https://chatgpt.com/local/t3"}]})
+    assert [(t["id"], t["state"], t["provider"]) for t in tasks] == [("t1", "idle", "codex"), ("t2", "active", "codex")]
+
+
+def test_codex_cloud_merges_cli_tasks_and_cached_threads(tmp_path, monkeypatch):
+    import orchestrator.state as state
+    monkeypatch.setattr(state, "STATE_DIR", tmp_path)
+    # codex cloud list returns no tasks for the new cloud threads
+    monkeypatch.setattr(machines, "_run", lambda *a, **k: (True, '{"tasks": [], "cursor": null}', ""))
+    assert machines.cloud_codex() == ([], None)
+    res = machines.refresh_codex_cloud({"ok": True, "threads": [{"id": "t1", "title": "Slopman-e", "runsOn": "cloud"}]})
+    assert res["ok"] and len(res["tasks"]) == 1
+    tasks, error = machines.cloud_codex()
+    assert error is None and [t["title"] for t in tasks] == ["Slopman-e"]
+    # a failed web read leaves the cache alone; a failed CLI still shows the cached threads
+    assert machines.refresh_codex_cloud({"ok": False, "reason": "login page"}) == {"ok": False, "error": "login page"}
+    monkeypatch.setattr(machines, "_run", lambda *a, **k: (False, "", "codex: not found"))
+    assert [t["id"] for t in machines.cloud_codex()[0]] == ["t1"]
 
 
 def test_quota_cli_normalizer():
@@ -65,3 +108,29 @@ def test_free_tokens_validation():
          "url": "http://insecure", "verified_at": "11/11/2026", "status": "active"}]}
     errors = free_tokens.validate(bad)
     assert any("kind" in e for e in errors) and any("https" in e for e in errors) and any("YYYY" in e for e in errors)
+
+
+def test_env_hosts_join_herdr_machines_once(monkeypatch):
+    monkeypatch.setattr(machines, "herdr_machines", lambda: (
+        [{"label": "oc1.hevangel.com", "target": "oc1.hevangel.com"}], None))
+    monkeypatch.setattr(machines, "env_machines", lambda: [
+        {"id": "env:oc1", "label": "oc1", "target": "oc1.hevangel.com", "herdr_label": "oc1.hevangel.com"},
+        {"id": "env:serv00", "label": "serv00", "target": "serv00", "herdr_label": None}])
+    found, error = machines.ssh_machines()
+    assert error is None
+    by_label = {m["label"]: m for m in found}
+    assert set(by_label) == {"oc1.hevangel.com", "serv00"}
+    assert by_label["oc1.hevangel.com"]["herdr_supported"] is True
+    assert by_label["serv00"]["herdr_supported"] is False
+
+
+def test_collect_ssh_reads_herdr_only_when_supported(monkeypatch):
+    asked = []
+    monkeypatch.setattr(machines, "_run", lambda args, **kw: (True, '{"os": "freebsd"}', ""))
+    monkeypatch.setattr(machines, "herdr_agents",
+                        lambda label=None: asked.append(label) or {"counts": {}, "agents": []})
+    no_herdr = machines.collect_ssh({"label": "serv00", "target": "serv00", "herdr_supported": False})
+    assert no_herdr["herdr_supported"] is False and asked == []
+    with_herdr = machines.collect_ssh({"label": "oc1", "target": "oc1.hevangel.com",
+                                       "herdr_label": "oc1.hevangel.com", "herdr_supported": True})
+    assert with_herdr["herdr_supported"] is True and asked == ["oc1.hevangel.com"]

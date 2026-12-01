@@ -106,7 +106,7 @@ def test_collector_reads_every_signed_in_web_target(monkeypatch):
     monkeypatch.setattr(g, "gemini_quota", lambda: calls.append("gemini") or {"provider": "gemini", "windows": [], "error": "boom"})
     from orchestrator.config import Settings
 
-    monkeypatch.setattr(Settings, "list", lambda self, key, default=None: default)  # ignore the real .env
+    monkeypatch.setattr(Settings, "list", lambda self, key, default=None: default)  # ignore the real config.json
     errors = {}
     rows = quotas.collect_web_accounts([], errors)
     assert calls == ["muse", "flow", "gemini"]

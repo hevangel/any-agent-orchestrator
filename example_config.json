@@ -1,0 +1,97 @@
+{
+  "schema": "aao-config-v1",
+  "local": {
+    "label": "my-laptop",
+    "clis": ["claude", "codex", "cursor", "copilot", "opencode"]
+  },
+  "hosts": {
+    "devbox": {
+      "ssh": "user@devbox.example.com",
+      "herdr": "devbox",
+      "os": "linux",
+      "clis": ["claude", "codex"]
+    },
+    "gpu-box": {
+      "ssh": "user@gpu-box.local",
+      "herdr": "gpu-box",
+      "os": "linux",
+      "clis": ["claude", "opencode"]
+    },
+    "nas": {
+      "ssh": "user@nas.local",
+      "os": "freebsd"
+    }
+  },
+  "accounts": {
+    "claude_personal": {
+      "agent": "claude",
+      "plan": "max-5x",
+      "tier": "paid",
+      "hosts": ["local", "devbox"],
+      "priority": 1,
+      "monthly_usd": 100
+    },
+    "claude_work": {
+      "agent": "claude",
+      "plan": "team",
+      "tier": "paid",
+      "home": "~/.claude-work",
+      "hosts": ["local"],
+      "priority": 2
+    },
+    "codex_plus": {
+      "agent": "codex",
+      "plan": "plus",
+      "tier": "paid",
+      "hosts": ["local", "devbox"],
+      "monthly_usd": 20
+    },
+    "cursor_api": {
+      "agent": "cursor",
+      "plan": "api",
+      "tier": "api",
+      "secret_env": "CURSOR_KEY_2",
+      "hosts": ["local"]
+    },
+    "zai_free": {
+      "agent": "zcode",
+      "plan": "free",
+      "tier": "free",
+      "secret_env": "ZAI_FREE_API_KEY"
+    }
+  },
+  "agents": {
+    "permission_mode": "auto",
+    "trust_folders": true
+  },
+  "quotas": {
+    "screen_agents": ["claude", "codex", "cursor", "kiro", "antigravity"],
+    "web_targets": ["muse", "flow", "gemini"],
+    "copilot": true
+  },
+  "web": {
+    "profile_dir": "~/.aao/browser-profiles",
+    "browser": "chrome",
+    "headed": true,
+    "keep_open": true
+  },
+  "dispatch": {
+    "workers": [
+      {
+        "id": "claude-local",
+        "agent": "claude",
+        "host": "local",
+        "capabilities": ["python", "docs"],
+        "repos": {"example-org/example-repo": "/home/user/src/example-repo"}
+      }
+    ]
+  },
+  "e2e": {
+    "modes": ["native", "herdr", "ssh", "herdr-remote"],
+    "clis": ["claude", "codex", "cursor", "copilot"],
+    "models": {"hermes": "openrouter:example/free-model:free"},
+    "accounts": "default",
+    "web": ["chatgpt", "claude", "gemini"],
+    "timeout": 180
+  }
+}

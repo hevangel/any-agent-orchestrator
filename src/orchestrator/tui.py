@@ -13,7 +13,8 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Footer, Header, Input, Label, Select, SelectionList, Static, TabbedContent, TabPane
+from textual.widgets import (Button, Footer, Header, Input, Label, Select, SelectionList, Static, Switch, TabbedContent,
+                             TabPane)
 
 from orchestrator import fleet, server
 from orchestrator.collect import COLLECTORS
@@ -22,7 +23,7 @@ from orchestrator.state import read_json
 
 TAB_ORDER = [
     ("projects", "Projects"),
-    ("agents", "Agents & schedules"),
+    ("agents", "Agents"),
     ("machines", "Machines"),
     ("quotas", "Quotas"),
     ("usage", "Tokens & cost"),
@@ -132,6 +133,7 @@ def load_snapshot_bundle(include_live=False):
     return {
         "projects": server.projects_payload(),
         "machines": read_json(server.API_FILES["machines"]) or {"missing": True},
+        "cloud": read_json(server.API_FILES["cloud"]) or {"missing": True},
         "quotas": read_json(server.API_FILES["quotas"]) or {"missing": True},
         "usage": read_json(server.API_FILES["usage"]) or {"missing": True},
         "free": read_json(server.API_FILES["free-tokens"]) or {"missing": True},
@@ -196,7 +198,7 @@ def render_machines_text(data) -> Text:
     if not data or data.get("missing"):
         return Text.from_markup("[dim]No machine snapshot yet. Run: uv run aao collect machines[/]")
     machines = data.get("machines") or []
-    groups = [("local", "THIS COMPUTER"), ("ssh", "SSH MACHINES (HERDR)"), ("cloud", "CLOUD AGENTS (AI LABS)")]
+    groups = [("local", "THIS COMPUTER"), ("ssh", "SSH MACHINES"), ("cloud", "CLOUD AGENTS (AI LABS)")]
     lines = []
     for cls, title in groups:
         ms = [m for m in machines if m.get("class") == cls]
@@ -217,7 +219,10 @@ def render_machines_text(data) -> Text:
                 mem = host.get("memory") or {}
                 mem_pct = (100 * (1 - mem["available"] / mem["total"])) if mem.get("total") else None
                 os_info = f"{host.get('os', '')} {host.get('arch', '')} · {host.get('cpu_count', '?')} CPUs" if host else ""
-                lines.append(f"  [bold]{escape(str(m.get('label')))}[/]  {_status_badge(m.get('status'))}  [dim]{escape(os_info)}[/]")
+                herdr_tag = ""
+                if cls == "ssh":
+                    herdr_tag = "  [cyan]herdr[/]" if m.get("herdr_supported", True) else "  [yellow]no herdr[/]"
+                lines.append(f"  [bold]{escape(str(m.get('label')))}[/]  {_status_badge(m.get('status'))}{herdr_tag}  [dim]{escape(os_info)}[/]")
                 if m.get("error"):
                     lines.append(f"    [red]{escape(str(m['error']))}[/]")
                 if host:
@@ -239,7 +244,7 @@ def render_machines_text(data) -> Text:
     return Text.from_markup("\n".join(lines))
 
 
-def render_agents_renderables(live_agents=None, schedules=None):
+def render_agents_renderables(live_agents=None, schedules=None, cloud=None):
     out = []
     live = live_agents or {}
     live_list = live.get("agents") or []
@@ -259,23 +264,42 @@ def render_agents_renderables(live_agents=None, schedules=None):
         out.append(Text.from_markup("[red]Live query errors:[/] " + "; ".join(f"{escape(k)}: {escape(str(v))}" for k, v in live["errors"].items())))
 
     sched_list = schedules or []
-    sched_tbl = Table(title=f"Scheduled runs ({len(sched_list)})  [s: manage schedules]", expand=True, border_style="dim")
-    for col in ("ID", "Name", "Cadence", "Target", "State", "Next run", "Last"):
+    sched_tbl = Table(title=f"Scheduled prompts ({len(sched_list)})  [s: manage schedules]", expand=True, border_style="dim")
+    for col in ("ID", "Name", "Cadence", "Agents", "State", "Next run", "Last"):
         sched_tbl.add_column(col)
     for s in sched_list:
-        sp = s.get("spec") or {}
         cadence = f"cron {s['cron']}" if s.get("cron") else f"every {s.get('interval_minutes')}m"
+        if s.get("only_when_idle"):
+            cadence += " · idle only"
         sched_tbl.add_row(
             str(s.get("id") or ""), str(s.get("name") or ""), cadence,
-            f"{sp.get('machine', 'local')}/{sp.get('agent')}",
+            ", ".join(f"{t.get('machine')}:{t.get('target')}" for t in s.get("targets") or []) or "—",
             "active" if s.get("enabled") else "paused",
             str(s.get("next_run_at") or "—")[:16].replace("T", " "),
             str(s.get("last_status") or "never"),
         )
     if not sched_list:
-        sched_tbl.add_row("—", "no scheduled runs", "", "", "", "", "")
-    out.extend([Text(""), sched_tbl])
+        sched_tbl.add_row("—", "no scheduled prompts", "", "", "", "", "")
+    out.extend([Text(""), render_cloud_table(cloud), Text(""), sched_tbl])
     return out
+
+
+def render_cloud_table(cloud):
+    """Cloud agent sessions (Codex cloud, Claude Code cloud, Kiro cloud) from state/cloud.json."""
+    tbl = Table(title="Cloud agents", expand=True, border_style="dim")
+    for col in ("Provider", "Session", "State", "Repo", "Updated"):
+        tbl.add_column(col)
+    providers = (cloud or {}).get("providers") or []
+    for p in providers:
+        tasks = p.get("tasks") or []
+        if not tasks:
+            tbl.add_row(str(p.get("label")), escape(str(p.get("error") or "no sessions")), "", "", "")
+        for t in tasks[:6]:
+            tbl.add_row(str(p.get("label")), escape(str(t.get("title") or t.get("id") or "")), str(t.get("state") or ""),
+                        str(t.get("repo") or ""), str(t.get("updated_at") or "")[:16].replace("T", " "))
+    if not providers:
+        tbl.add_row("—", "no cloud snapshot yet (uv run aao collect cloud)", "", "", "")
+    return tbl
 
 
 def render_machines_renderables(data):
@@ -573,23 +597,24 @@ class AgentControlModal(_ModalBase):
 
 
 class ScheduleModal(_ModalBase):
-    def __init__(self, options):
+    def __init__(self, live_agents):
         super().__init__()
-        self.options = options
+        self.live_agents = live_agents or []
 
     def compose(self) -> ComposeResult:
-        ms = [(m, m) for m in (self.options.get("machines") or ["local"])]
-        ags = [(a["id"], a["id"]) for a in (self.options.get("agents") or [])]
-        rps = [("(none)", ""), *[(r["repo"], r["repo"]) for r in (self.options.get("repos") or [])]]
+        choices = [(f"{a.get('machine')}: {a.get('name') or a.get('pane_id')} [{a.get('status')}]",
+                    f"{a.get('machine')}\0{a.get('name') or a.get('pane_id')}")
+                   for a in self.live_agents]
         with VerticalScroll(classes="modal-box"):
-            yield Label("[bold]Scheduled runs[/]")
-            yield Input(placeholder="Schedule name", id="s-name")
-            yield Select(ms, value="local", id="s-machine")
-            yield Select(ags, value=ags[0][1] if ags else Select.BLANK, id="s-agent")
-            yield Select(rps, value="", id="s-repo")
-            yield Input(placeholder="Interval minutes (e.g. 60)", id="s-every")
-            yield Input(placeholder="Or 5-field UTC cron (e.g. 0 9 * * 1-5)", id="s-cron")
+            yield Label("[bold]Scheduled prompts[/] [dim](sent into the checked running agents; never launches one)[/]")
+            yield SelectionList(*choices, id="s-agents")
             yield Input(placeholder="Prompt", id="s-prompt")
+            yield Input(placeholder="Every N minutes (e.g. 60)", id="s-every")
+            yield Input(placeholder="Or cron in local time: min hour day month weekday (e.g. 0 9 * * 1-5)", id="s-cron")
+            with Horizontal(classes="modal-row"):
+                yield Switch(value=False, id="s-idle")
+                yield Label("Run only when idle")
+            yield Input(placeholder="Name (optional)", id="s-name")
             yield Input(placeholder="Existing schedule ID for pause/resume/run/delete", id="s-id")
             yield Static("", id="s-msg")
             with Horizontal(classes="modal-row"):
@@ -610,14 +635,14 @@ class ScheduleModal(_ModalBase):
         try:
             if bid == "s-add":
                 every = self.query_one("#s-every", Input).value.strip()
+                checked = self.query_one("#s-agents", SelectionList).selected
                 e = fleet.create_schedule(
-                    name=self.query_one("#s-name", Input).value.strip(),
-                    agent=self.query_one("#s-agent", Select).value,
-                    machine=self.query_one("#s-machine", Select).value or "local",
-                    repo=self.query_one("#s-repo", Select).value or None,
+                    prompt=self.query_one("#s-prompt", Input).value,
+                    targets=[{"machine": v.split("\0", 1)[0], "target": v.split("\0", 1)[1]} for v in checked],
                     interval_minutes=int(every) if every else None,
                     cron=self.query_one("#s-cron", Input).value.strip() or None,
-                    prompt=self.query_one("#s-prompt", Input).value.strip() or None,
+                    only_when_idle=self.query_one("#s-idle", Switch).value,
+                    name=self.query_one("#s-name", Input).value.strip() or None,
                 )
                 msg.update(f"Created {e['id']}")
             elif bid == "s-run":
@@ -654,6 +679,7 @@ class DashboardTUI(App):
         Binding("s", "schedule_modal", "Schedules"),
         Binding("d", "cycle_range", "Range 7/30/90d"),
         Binding("r", "refresh_now", "Refresh"),
+        Binding("c", "read_cloud_web", "Read cloud (web)"),
         Binding("t", "toggle_dark", "Theme"),
         Binding("q", "quit", "Quit"),
     ]
@@ -706,7 +732,7 @@ class DashboardTUI(App):
     def reload_views(self, include_live=True) -> None:
         bundle = load_snapshot_bundle(include_live=include_live)
         self.query_one("#view-projects", Static).update(render_projects_text(bundle["projects"]))
-        self._update_group("#view-agents", render_agents_renderables(bundle.get("live_agents"), bundle.get("schedules")))
+        self._update_group("#view-agents", render_agents_renderables(bundle.get("live_agents"), bundle.get("schedules"), bundle.get("cloud")))
         self._update_group("#view-machines", render_machines_renderables(bundle["machines"]))
         self._update_group("#view-quotas", render_quotas_renderables(bundle["quotas"]))
         self._update_group("#view-usage", render_usage_renderables(bundle["usage"], self.range_days))
@@ -731,7 +757,7 @@ class DashboardTUI(App):
         self.push_screen(AgentControlModal(fleet.list_agents().get("agents")), lambda _: self.reload_views())
 
     def action_schedule_modal(self) -> None:
-        self.push_screen(ScheduleModal(fleet.launch_options()), lambda _: self.reload_views())
+        self.push_screen(ScheduleModal(fleet.list_agents().get("agents")), lambda _: self.reload_views())
 
     def action_cycle_range(self) -> None:
         self.range_days = {7: 30, 30: 90, 90: 7}[self.range_days]
@@ -741,10 +767,32 @@ class DashboardTUI(App):
         self.reload_views(include_live=True)
         if self.refresh_enabled:
             active = self.query_one("#tabs", TabbedContent).active
-            collector = {"machines": "machines", "quotas": "quotas", "usage": "usage"}.get(active)
+            collector = {"machines": "machines", "agents": "cloud", "quotas": "quotas", "usage": "usage"}.get(active)
             if collector:
                 self.query_one("#status-bar", Static).update(f"Refreshing {collector} collector in background…")
                 threading.Thread(target=self._run_one_and_reload, args=(collector,), daemon=True).start()
+
+    def action_read_cloud_web(self) -> None:
+        """The CLIs cannot list Codex cloud threads or Claude Code cloud sessions: read them from
+        chatgpt.com and claude.ai through the saved browser logins (opens Chrome), like the dashboard's
+        Read chatgpt.com / Read claude.ai buttons."""
+        self.query_one("#status-bar", Static).update("Reading chatgpt.com Codex and claude.ai/code (opens Chrome)…")
+        threading.Thread(target=self._read_cloud_web, daemon=True).start()
+
+    def _read_cloud_web(self) -> None:
+        from orchestrator import machines
+
+        notes = []
+        for label, refresh in (("Codex", machines.refresh_codex_cloud), ("Claude Code", machines.refresh_claude_cloud)):
+            try:
+                res = refresh()
+            except Exception as exc:  # a browser failure must not kill the TUI
+                res = {"ok": False, "error": str(exc)}
+            notes.append(f"{label}: {len(res['tasks'])} cloud" if res.get("ok") else f"{label}: {res.get('error')}")
+        server.run_collector("cloud")
+        if not self._stop_event.is_set():
+            self.call_from_thread(self.query_one("#status-bar", Static).update, " · ".join(notes))
+            self.call_from_thread(self.reload_views)
 
     def _run_one_and_reload(self, name: str) -> None:
         server.run_collector(name)
