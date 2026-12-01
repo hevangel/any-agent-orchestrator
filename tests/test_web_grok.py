@@ -12,6 +12,8 @@ def test_web_ask_grok_custom_prompt_returns_full_reply(monkeypatch, capsys):
         return {"ok": True, "reply": "x" * 520 + "end of reply", "thinking": "Thought for 9s"}
 
     monkeypatch.setattr(web_grok.web, "ask", ask)
+    # stderr is compared exactly: keep out the "no config.json yet" hint, which depends on this machine
+    monkeypatch.setattr(cli, "_first_run_notice", lambda: None)
     assert cli.main(["web", "ask", "grok", "--prompt", "custom question"]) == 0
     result = capsys.readouterr()
     assert "end of reply" in result.out
