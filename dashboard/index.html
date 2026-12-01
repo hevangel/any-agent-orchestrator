@@ -706,7 +706,12 @@ function renderCloudCard() {
       const res = await postJson("/api/cloud/claude-refresh", {});
       msg.textContent = res.ok ? `Read ${res.tasks.length} Claude Code cloud session(s).` : `Error: ${res.error}`;
       renderCloud(await api("cloud"));
-    } }, "Read claude.ai") : null;
+    } }, "Read claude.ai") : p.provider === "codex" ? h("button", { class: "btn-sm", title: "Opens your saved chatgpt.com login in Chrome and reads the Codex cloud threads (codex cloud list only shows legacy tasks)", onclick: async ev => {
+      ev.currentTarget.disabled = true; msg.textContent = "Reading chatgpt.com Codex (opens Chrome)…";
+      const res = await postJson("/api/cloud/codex-refresh", {});
+      msg.textContent = res.ok ? `Read ${res.tasks.length} Codex cloud thread(s).` : `Error: ${res.error}`;
+      renderCloud(await api("cloud"));
+    } }, "Read chatgpt.com") : null;
     return h("div", { class: "cloud-provider" },
       h("div", { class: "links", style: "justify-content:space-between;align-items:center;margin-top:10px" },
         h("b", {}, p.label), h("span", {}, statusBadge(p.status), " ", h("span", { class: "meta" }, counts), " ", readClaude)),

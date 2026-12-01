@@ -65,6 +65,30 @@ def test_claude_cloud_reads_the_cached_web_listing(tmp_path, monkeypatch):
     assert machines.cloud_claude() == ([{"id": "s1", "state": "idle"}], None)
 
 
+def test_codex_web_keeps_cloud_threads():
+    tasks = machines.normalize_codex_web({"ok": True, "threads": [
+        {"id": "t1", "title": "Slopman-e", "runsOn": "cloud", "active": False, "url": "https://chatgpt.com/local/t1"},
+        {"id": "t2", "title": "Busy", "runsOn": "cloud", "active": True, "url": "https://chatgpt.com/local/t2"},
+        {"id": "t3", "title": "Remote", "runsOn": "remote", "url": "https://chatgpt.com/local/t3"}]})
+    assert [(t["id"], t["state"], t["provider"]) for t in tasks] == [("t1", "idle", "codex"), ("t2", "active", "codex")]
+
+
+def test_codex_cloud_merges_cli_tasks_and_cached_threads(tmp_path, monkeypatch):
+    import orchestrator.state as state
+    monkeypatch.setattr(state, "STATE_DIR", tmp_path)
+    # codex cloud list returns no tasks for the new cloud threads
+    monkeypatch.setattr(machines, "_run", lambda *a, **k: (True, '{"tasks": [], "cursor": null}', ""))
+    assert machines.cloud_codex() == ([], None)
+    res = machines.refresh_codex_cloud({"ok": True, "threads": [{"id": "t1", "title": "Slopman-e", "runsOn": "cloud"}]})
+    assert res["ok"] and len(res["tasks"]) == 1
+    tasks, error = machines.cloud_codex()
+    assert error is None and [t["title"] for t in tasks] == ["Slopman-e"]
+    # a failed web read leaves the cache alone; a failed CLI still shows the cached threads
+    assert machines.refresh_codex_cloud({"ok": False, "reason": "login page"}) == {"ok": False, "error": "login page"}
+    monkeypatch.setattr(machines, "_run", lambda *a, **k: (False, "", "codex: not found"))
+    assert [t["id"] for t in machines.cloud_codex()[0]] == ["t1"]
+
+
 def test_quota_cli_normalizer():
     qcli = quotas.from_quota_cli([{"provider": "Antigravity", "accountLabel": "me",
                                    "windows": [{"label": "5h", "remainingPercent": 80, "resetAt": 1800000000}]}])

@@ -683,6 +683,11 @@ def cmd_codex(args):
         kw.update(env=args.env, workIn=args.work_in, computer=args.computer, permission=args.permission,
                   model=args.model, effort=args.effort)
     result = web_codex.session(args.op, **kw)
+    if args.op == "threads" and result.get("ok"):
+        # keep the dashboard's Codex cloud list current (codex cloud list misses these threads)
+        from orchestrator import machines
+
+        machines.refresh_codex_cloud(result)
     if args.json:
         print(json.dumps(result, indent=1))
         return 0 if result.get("ok") else 1

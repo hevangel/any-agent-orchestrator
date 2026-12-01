@@ -10,8 +10,10 @@
     uv run aao codex wait <thread>                   # until the turn ends or a question opens
     uv run aao codex archive <thread>
 
-Codex is a mode of chatgpt.com, switched in the "ChatGPT ⌄" menu at the top left ("Switch mode,
-current mode: …"); the URL stays /, threads are /local/<id>. Same login and browser as `chatgpt`.
+Codex is a mode of chatgpt.com. Since 2026-11-30 there is no mode menu: opening /codex/cloud lands on /
+in Codex mode. The older "ChatGPT ⌄" menu ("Switch mode, current mode: …") is still used when present.
+Threads are /local/<id>. Same login and browser as `chatgpt`. `aao codex threads` also caches the cloud
+threads for the dashboard (machines.refresh_codex_cloud): `codex cloud list` does not return them.
 
 Questions ("request input") sit above the composer in [data-request-input-activity-root]: a title,
 "n of N" with Previous/Next question arrows, a Dismiss button, the body (rows of label + value,
@@ -32,7 +34,7 @@ THREAD_ID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 RECIPE = {
     "origin": "https://chatgpt.com", "threadUrl": "https://chatgpt.com/local/{id}", "idPattern": THREAD_ID,
     "modeButton": "button[aria-label^='Switch mode, current mode: ']", "modePrefix": "Switch mode, current mode: ",
-    "mode": "Codex",
+    "mode": "Codex", "entry": "/codex/cloud",
     "toggle": "[data-app-action-sidebar-section-toggle]",
     "threadRow": "[data-app-action-sidebar-thread-row]",
     "envTestid": "task-row-environment-",
@@ -73,14 +75,30 @@ SCRIPT = r"""async page => {
   };
 
   // ---- Codex mode (the URL alone does not say which mode the sidebar shows)
-  if (!page.url().startsWith(r.origin + '/')) await page.goto(r.origin + '/', { waitUntil: 'domcontentloaded' });
-  if (new RegExp(cfg.loginUrl, 'i').test(page.url())) return JSON.stringify({ loggedIn: false, reason: 'login page' });
+  // Since 2026-11 chatgpt.com has no "Switch mode" menu (the composer shows Chat | Work instead):
+  // opening /codex/cloud redirects to / in Codex mode. The older menu is still handled below.
+  const codexShown = () => page.evaluate(r => !!document.querySelector(r.threadRow)
+    || [...document.querySelectorAll(r.workIn)].some(b => b.offsetParent), r);
   const modeBtn = page.locator(r.modeButton).filter({ visible: true }).first();
-  try { await modeBtn.waitFor({ timeout: 20000 }); }
-  catch { return JSON.stringify({ loggedIn: false, reason: 'no mode menu (logged out or page changed)' }); }
-  const mode = async () => ((await modeBtn.getAttribute('aria-label')) || '').slice(r.modePrefix.length);
+  const enterCodex = async () => {
+    await page.goto(r.origin + r.entry, { waitUntil: 'domcontentloaded' });
+    for (let k = 0; k < 40; k++) {
+      if (new RegExp(cfg.loginUrl, 'i').test(page.url())) return 'login';
+      if (await codexShown() || await modeBtn.count()) return 'ok';
+      await wait(500);
+    }
+    return 'none';
+  };
+  if (!page.url().startsWith(r.origin + '/') || !await codexShown()) {
+    const entered = await enterCodex();
+    if (entered === 'login') return JSON.stringify({ loggedIn: false, reason: 'login page' });
+    if (entered === 'none') return JSON.stringify({ loggedIn: false, reason: 'no Codex sidebar at ' + r.entry + ' (logged out or page changed)' });
+  }
+  const mode = async () => await modeBtn.count()
+    ? ((await modeBtn.getAttribute('aria-label')) || '').slice(r.modePrefix.length)
+    : (await codexShown() ? r.mode : '');
   // the item's first line is the mode name; textContent runs its lines together, so match innerText
-  for (let tries = 0; tries < 3 && await mode() !== r.mode; tries++) {
+  for (let tries = 0; tries < 3 && await modeBtn.count() && await mode() !== r.mode; tries++) {
     await closeMenus();
     await press(modeBtn);
     const items = page.locator('[role=menu] [role=menuitem]');
@@ -398,7 +416,7 @@ SCRIPT = r"""async page => {
       case 'new': {
         // only ever types on the new-thread page: URL "/" with the "Work in" control (else a prompt
         // could land in whatever thread is open)
-        await page.goto(r.origin + '/', { waitUntil: 'domcontentloaded' });
+        await page.goto(r.origin + r.entry, { waitUntil: 'domcontentloaded' });  // lands on / in Codex mode
         const workIn = page.locator(r.workIn).filter({ visible: true });
         if (!await workIn.first().waitFor({ timeout: 20000 }).then(() => true, () => false) || !/^\/?$/.test(pathOf(page.url())))
           return fail('not on the Codex new-thread page (no "Work in" control at /)');

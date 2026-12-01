@@ -208,6 +208,15 @@ class Handler(SimpleHTTPRequestHandler):
                 if res.get("ok"):
                     run_collector("cloud")
                 return self._json(res)
+            if url.path == "/api/cloud/codex-refresh":
+                # `codex cloud list` misses the Codex app's cloud threads: read the chatgpt.com Codex
+                # sidebar through the saved browser login (opens Chrome), then rebuild the snapshot.
+                from orchestrator import machines
+
+                res = machines.refresh_codex_cloud()
+                if res.get("ok"):
+                    run_collector("cloud")
+                return self._json(res)
             if url.path == "/api/schedules/toggle":
                 entry = fleet.set_schedule_enabled(body.get("id"), bool(body.get("enabled")))
                 return self._json({"ok": True, "schedule": entry})

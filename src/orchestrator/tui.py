@@ -679,6 +679,7 @@ class DashboardTUI(App):
         Binding("s", "schedule_modal", "Schedules"),
         Binding("d", "cycle_range", "Range 7/30/90d"),
         Binding("r", "refresh_now", "Refresh"),
+        Binding("c", "read_cloud_web", "Read cloud (web)"),
         Binding("t", "toggle_dark", "Theme"),
         Binding("q", "quit", "Quit"),
     ]
@@ -770,6 +771,28 @@ class DashboardTUI(App):
             if collector:
                 self.query_one("#status-bar", Static).update(f"Refreshing {collector} collector in background…")
                 threading.Thread(target=self._run_one_and_reload, args=(collector,), daemon=True).start()
+
+    def action_read_cloud_web(self) -> None:
+        """The CLIs cannot list Codex cloud threads or Claude Code cloud sessions: read them from
+        chatgpt.com and claude.ai through the saved browser logins (opens Chrome), like the dashboard's
+        Read chatgpt.com / Read claude.ai buttons."""
+        self.query_one("#status-bar", Static).update("Reading chatgpt.com Codex and claude.ai/code (opens Chrome)…")
+        threading.Thread(target=self._read_cloud_web, daemon=True).start()
+
+    def _read_cloud_web(self) -> None:
+        from orchestrator import machines
+
+        notes = []
+        for label, refresh in (("Codex", machines.refresh_codex_cloud), ("Claude Code", machines.refresh_claude_cloud)):
+            try:
+                res = refresh()
+            except Exception as exc:  # a browser failure must not kill the TUI
+                res = {"ok": False, "error": str(exc)}
+            notes.append(f"{label}: {len(res['tasks'])} cloud" if res.get("ok") else f"{label}: {res.get('error')}")
+        server.run_collector("cloud")
+        if not self._stop_event.is_set():
+            self.call_from_thread(self.query_one("#status-bar", Static).update, " · ".join(notes))
+            self.call_from_thread(self.reload_views)
 
     def _run_one_and_reload(self, name: str) -> None:
         server.run_collector(name)

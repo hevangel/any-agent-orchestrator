@@ -193,9 +193,33 @@ def normalize_claude_web(listing):
     return tasks
 
 
+def normalize_codex_web(listing):
+    """`web_codex` "threads" (the Codex sidebar on chatgpt.com): keep the threads that run in the cloud."""
+    tasks = []
+    for t in (listing or {}).get("threads") or []:
+        if t.get("runsOn") != "cloud" or not t.get("id"):
+            continue
+        tasks.append(_task("codex", t["id"], t.get("title"), "active" if t.get("active") else "idle", t.get("url")))
+    return tasks
+
+
+CODEX_CLOUD_FILE = "codex_cloud.json"   # in STATE_DIR, written by refresh_codex_cloud()
+
+
 def cloud_codex(limit=20):
+    """Two kinds of Codex cloud work: legacy Codex Cloud tasks (`codex cloud list`) and the newer cloud
+    threads of the Codex app and chatgpt.com, which that command does not return. The CLI cannot list
+    the threads, so they come from the last on-demand read of the chatgpt.com Codex sidebar."""
+    from orchestrator.state import STATE_DIR, read_json
+
     ok, out, err = _run(["codex", "cloud", "list", "--json", "--limit", str(limit)], timeout=40)
-    return (normalize_codex(_json(out)), None) if ok else ([], err)
+    tasks = normalize_codex(_json(out)) if ok else []
+    cached = read_json(STATE_DIR / CODEX_CLOUD_FILE)
+    seen = {t["id"] for t in tasks}
+    tasks += [t for t in (cached or {}).get("tasks") or [] if t.get("id") not in seen]
+    if ok or cached:
+        return tasks[:limit], None
+    return [], err
 
 
 def cloud_kiro(limit=30):
@@ -234,10 +258,29 @@ def refresh_claude_cloud():
     return {"ok": True, "tasks": tasks}
 
 
+def refresh_codex_cloud(listing=None):
+    """Read the chatgpt.com Codex sidebar through the saved browser login (or take a listing already
+    read, e.g. by `aao codex threads`) and cache its cloud threads."""
+    from datetime import datetime, timezone
+
+    from orchestrator.state import STATE_DIR, write_json
+
+    if listing is None:
+        from orchestrator import web_codex
+
+        listing = web_codex.session("threads", timeout_s=120)
+    if not listing.get("ok"):
+        return {"ok": False, "error": listing.get("reason") or listing.get("error") or "could not read chatgpt.com Codex"}
+    tasks = normalize_codex_web(listing)
+    write_json(STATE_DIR / CODEX_CLOUD_FILE, {"read_at": datetime.now(timezone.utc).isoformat(), "tasks": tasks})
+    return {"ok": True, "tasks": tasks}
+
+
 CLOUD_PROVIDERS = {
     # id: (label, collector, how to start / follow up)
     "codex": ("Codex cloud", cloud_codex,
-              "new: codex cloud exec --env <ENV_ID> '<task>' · read: codex cloud status|diff <id> · apply: codex cloud apply <id>"),
+              "new: codex cloud exec --env <ENV_ID> '<task>' · read: codex cloud status|diff <id> · apply: codex cloud apply <id> · "
+              "cloud threads: aao codex threads|new --work-in Cloud --prompt '<task>'|send <thread> --prompt '<msg>'"),
     "claude": ("Claude Code cloud", cloud_claude,
                "new: claude --cloud '<task>' · follow up: claude -p '<msg>' --cloud <id> · pull down: claude --teleport <id>"),
     "kiro": ("Kiro cloud sessions", cloud_kiro,

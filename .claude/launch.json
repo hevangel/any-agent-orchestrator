@@ -1,0 +1,30 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dashboard",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": [
+        "run",
+        "aao",
+        "serve"
+      ],
+      "port": 8765
+    },
+    {
+      "name": "dashboard-snapshots",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": [
+        "run",
+        "--no-sync",
+        "aao",
+        "serve",
+        "--port",
+        "8766",
+        "--no-refresh"
+      ],
+      "port": 8766,
+      "autoPort": false
+    }
+  ]
+}
