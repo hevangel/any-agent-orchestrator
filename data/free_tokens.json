@@ -1,7 +1,7 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-11-30T15:55:17.025Z",
-  "updated_by": "ChatGPT",
+  "updated_at": "2026-12-01T15:24:54.375Z",
+  "updated_by": "ChatGPT daily free-token research",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
     {
@@ -641,69 +641,6 @@
       "notes": "PURCHASE REQUIRED for payer; personal inviter receives same reward if referred payer qualifies. Once per payer; refunds revoke unused rewards; refund restriction after more than 2M reward tokens used with no paid usage. Card/minimum top-up unverified. Shared capacity; wallet billing off by default."
     },
     {
-      "id": "hiapi-deepseek-black-friday-2026",
-      "provider": "HiAPI",
-      "offer": "DeepSeek V4.1 Flash Black Friday API allowance",
-      "kind": "daily",
-      "amount": "10M tokens / day",
-      "agent_ids": [
-        "opencode",
-        "pi",
-        "hermes",
-        "kilo"
-      ],
-      "access": [
-        "api"
-      ],
-      "url": "https://hiapi.ai/en/promotions/black-friday-2026",
-      "expires": "2026-11-30",
-      "status": "active",
-      "verified_at": "2026-11-30",
-      "notes": "PURCHASE REQUIRED: at least one successful top-up of any amount. Nov 24–30 Pacific, daily unused tokens expire. OpenAI-compatible API; check promotion activation and overage settings before use. Exact throughput, card and retention terms unverified. Up to 70M tokens over seven days if fully used. REQUIRED header X-HiAPI-Promotion: deepseek-v41-flash-bf2026; requests without it are billed normally. Resets midnight Pacific. Official FAQ confirms 429 without charge when promotional quota exhausted; removing header enables paid calls."
-    },
-    {
-      "id": "hiapi-black-friday-media-spendback-2026",
-      "provider": "HiAPI",
-      "offer": "Black Friday media API spend-back and top-up bonus",
-      "kind": "promo",
-      "amount": "5–20% media spend-back; 5–10% top-up bonus",
-      "agent_ids": [
-        "opencode",
-        "pi",
-        "hermes",
-        "kilo"
-      ],
-      "access": [
-        "api",
-        "web"
-      ],
-      "url": "https://hiapi.ai/en/promotions/black-friday-2026",
-      "expires": "2026-11-30",
-      "status": "active",
-      "verified_at": "2026-11-30",
-      "notes": "PAID discount: media spend thresholds $50/$100/$300/$500 for 5/10/15/20%, cap $100; single top-up $50/$100/$300 for 5/8/10%, cap $50. Nov 24–30 Pacific. Card and retention terms unverified; no free video quota."
-    },
-    {
-      "id": "google-gemini-2-5-pro-free",
-      "provider": "Google",
-      "offer": "Gemini 2.5 Pro Developer API free tier",
-      "kind": "free-tier",
-      "amount": "Free of charge (input and output tokens)",
-      "agent_ids": [
-        "opencode",
-        "pi",
-        "hermes"
-      ],
-      "access": [
-        "api"
-      ],
-      "url": "https://ai.google.dev/gemini-api/docs/pricing",
-      "expires": "2026-11-30",
-      "status": "active",
-      "verified_at": "2026-11-26",
-      "notes": "Free tier standard inference for eligible projects; no paid upgrade required. Project-specific rate limits and card requirement not independently verified. Free-tier content may be used to improve Google products; avoid confidential code. Paid tier and other services may incur charges; no free image/video generation implied. Deprecated; no longer selectable in AI Studio. Starting December 1, 2026 API requests automatically route to Gemini 3.8 Flash and are billed at its rates. Disable old model ID before then."
-    },
-    {
       "id": "google-gemini-3-8-flash-tts-free",
       "provider": "Google",
       "offer": "Gemini 3.8 Flash TTS Developer API free tier",
@@ -716,7 +653,7 @@
       "url": "https://ai.google.dev/gemini-api/docs/pricing",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-11-26",
+      "verified_at": "2026-12-01",
       "notes": "Standard API free tier for eligible projects; no paid upgrade required. Project-specific quotas and card requirement unverified. Free-tier content may be used to improve Google products. Paid tier introductory rates end December 31, 2026; no announced free-tier expiry. Useful for character dialogue and narration."
     },
     {
@@ -753,24 +690,8 @@
       "url": "https://www.qiniu.com/ai/model/qiniu/conatus-free",
       "expires": "2026-12-31",
       "status": "active",
-      "verified_at": "2026-11-30",
+      "verified_at": "2026-12-01",
       "notes": "Identity verification required; no purchase stated for baseline, higher allowance purchase-gated. Free-only model rejects calls when quota exhausted; no paid fallback. OpenAI-compatible and Messages API. Card, regional eligibility, rate limits and retention unverified. Official model page now states Oct 24–Dec 31 23:59; extended from previously recorded Nov 30."
-    },
-    {
-      "id": "muapi-black-friday-2026",
-      "provider": "Muapi",
-      "offer": "Black Friday media API discounts",
-      "kind": "promo",
-      "amount": "Up to 89% off standard market prices",
-      "agent_ids": [],
-      "access": [
-        "api"
-      ],
-      "url": "https://muapi.ai/black-friday",
-      "expires": "2026-11-30",
-      "status": "active",
-      "verified_at": "2026-11-30",
-      "notes": "PAID inference; ends 23:59 UTC. Nano Banana Pro 4K $0.033/image, Nano Banana 2 4K $0.022/image, Wan 3.0 1080p $0.10/sec, Seedance 2.5 720p $0.27/sec. Credits never expire. Card, retention and rate limits unverified."
     },
     {
       "id": "kimi-for-science-2026",
@@ -821,6 +742,26 @@
       "status": "active",
       "verified_at": "2026-11-30",
       "notes": "PAID inference; automatic Nov 30–Dec 7, text/image/reference-to-video. Image-to-video $0.10064/sec promotional vs $0.1258; 4–30 seconds, optional last frame. Card, rate limits, retention and stacking unverified; normal pricing resumes."
+    },
+    {
+      "id": "google-gemini-3-8-flash-free",
+      "provider": "Google",
+      "offer": "Gemini 3.8 Flash Developer API free tier",
+      "kind": "free-tier",
+      "amount": "Free of charge (input and output tokens)",
+      "agent_ids": [
+        "opencode",
+        "pi",
+        "hermes"
+      ],
+      "access": [
+        "api"
+      ],
+      "url": "https://aistudio.google.com/docs/pricing#gemini-3.8-flash",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-01",
+      "notes": "Standard free-tier inference for eligible projects; no paid upgrade required. Project quotas, card and regional eligibility unverified. Free-tier content may be used to improve products. Search and Maps grounding not available on standard free tier. Paid standard rates $0.75 input/$3.75 output per million tokens through Dec 31, then $1.50/$7.50. Replacement for deprecated Gemini 2.5 Pro from Dec 1. No announced free-tier expiry."
     }
   ]
 }
