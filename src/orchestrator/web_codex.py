@@ -34,7 +34,7 @@ THREAD_ID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 RECIPE = {
     "origin": "https://chatgpt.com", "threadUrl": "https://chatgpt.com/local/{id}", "idPattern": THREAD_ID,
     "modeButton": "button[aria-label^='Switch mode, current mode: ']", "modePrefix": "Switch mode, current mode: ",
-    "mode": "Codex", "entry": "/codex/cloud",
+    "mode": "Codex", "entry": "/codex/cloud", "home": web.CHATGPT_MODE["home"],
     "toggle": "[data-app-action-sidebar-section-toggle]",
     "threadRow": "[data-app-action-sidebar-thread-row]",
     "envTestid": "task-row-environment-",
@@ -77,19 +77,38 @@ SCRIPT = r"""async page => {
   // ---- Codex mode (the URL alone does not say which mode the sidebar shows)
   // Since 2026-11 chatgpt.com has no "Switch mode" menu (the composer shows Chat | Work instead):
   // opening /codex/cloud redirects to / in Codex mode. The older menu is still handled below.
-  const codexShown = () => page.evaluate(r => !!document.querySelector(r.threadRow)
+  // The app rail's Home button is selected only while ChatGPT is shown (web.CHATGPT_MODE); for ~3 s
+  // after a load it reads as selected even in Codex, so its state counts once it has held for 4 s.
+  // Thread rows are no sign of Codex: ChatGPT's Recents lists cloud threads with the same markup.
+  // Without the rail, Codex shows as the visible "Work in" control or thread rows.
+  const railCodex = () => page.evaluate(h => {
+    const e = document.querySelector(h);
+    return e ? !(e.hasAttribute('data-selected') || e.getAttribute('aria-current') === 'page') : null;
+  }, r.home).catch(() => null);
+  const oldCodex = () => page.evaluate(r => !!document.querySelector(r.threadRow)
     || [...document.querySelectorAll(r.workIn)].some(b => b.offsetParent), r);
+  const codexShown = async () => { const v = await railCodex(); return v === null ? await oldCodex() : v; };
+  const codexSettled = async () => {
+    let last = await codexShown(), since = Date.now();
+    for (const end = Date.now() + 20000; Date.now() < end && Date.now() - since < 4000;) {
+      await wait(300);
+      const now = await codexShown();
+      if (now !== last) { last = now; since = Date.now(); }
+    }
+    return last;
+  };
   const modeBtn = page.locator(r.modeButton).filter({ visible: true }).first();
   const enterCodex = async () => {
     await page.goto(r.origin + r.entry, { waitUntil: 'domcontentloaded' });
     for (let k = 0; k < 40; k++) {
       if (new RegExp(cfg.loginUrl, 'i').test(page.url())) return 'login';
-      if (await codexShown() || await modeBtn.count()) return 'ok';
+      // the rail flips from Home to Codex once the page has applied the mode
+      if (await railCodex() === true || await modeBtn.count() || (await railCodex() === null && await oldCodex())) return 'ok';
       await wait(500);
     }
     return 'none';
   };
-  if (!page.url().startsWith(r.origin + '/') || !await codexShown()) {
+  if (!page.url().startsWith(r.origin + '/') || !await codexSettled()) {
     const entered = await enterCodex();
     if (entered === 'login') return JSON.stringify({ loggedIn: false, reason: 'login page' });
     if (entered === 'none') return JSON.stringify({ loggedIn: false, reason: 'no Codex sidebar at ' + r.entry + ' (logged out or page changed)' });
