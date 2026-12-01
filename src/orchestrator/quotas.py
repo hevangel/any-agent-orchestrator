@@ -3,6 +3,7 @@
 Sources, best first:
   Agent status screens   each CLI's own /usage or /status through herdr (agents.json quota_screen):
                          Claude, Codex, Cursor, Kiro, Antigravity
+  Agent quota commands   a CLI subcommand printing JSON (agents.json quota_command): Grok `grok usage --json`
   Copilot entitlement    GitHub's copilot_internal/user document read with the gh token: Copilot
   quota-cli usage --json Grok and others without a quota screen; replaced by a readable screen
   Codex session logs     rate_limits recorded in ~/.codex/sessions when no Codex screen was read
@@ -98,6 +99,7 @@ def collect():
     if not ok:
         errors["quota-cli"] = err
     accounts = collect_screen_accounts(accounts, errors)
+    accounts = collect_command_accounts(accounts, errors)
     accounts = collect_copilot_accounts(accounts, errors, tool_env)
     accounts = collect_web_accounts(accounts, errors)
     if not any(a["provider"] == "codex" and not a.get("aao_account") and a.get("windows") for a in accounts):
@@ -148,6 +150,8 @@ def collect_screen_accounts(accounts, errors):
         return accounts
     configured = load_accounts()
     for cli in enabled:
+        if known.get(cli, {}).get("quota_command") and not known[cli].get("quota_screen"):
+            continue  # read by collect_command_accounts
         if cli not in known or not known[cli].get("quota_screen"):
             errors[f"{cli}-screen"] = "no supported quota_screen in agents.json"
             continue
@@ -162,6 +166,75 @@ def collect_screen_accounts(accounts, errors):
                 accounts = [a for a in accounts if a not in existing] + result["accounts"]
             if result["error"]:
                 errors[f"{cli}-screen" + (f":{aid}" if aid else "")] = result["error"]
+    return accounts
+
+
+GROK_PERIODS = {"weekly": ("weekly", 604800), "monthly": ("monthly", 2592000), "daily": ("daily", 86400)}
+
+
+def from_grok_usage(doc, now=None):
+    """Row from `grok usage --json`: {status, plan, period, usedPercent, resetsAt, payAsYouGo}.
+
+    A team-metered or API-key login reports a status other than "ok" and no percentage: no window."""
+    now = now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    doc = doc if isinstance(doc, dict) else {}
+    windows = []
+    used = doc.get("usedPercent")
+    if doc.get("status") == "ok" and isinstance(used, (int, float)) and 0 <= used <= 100:
+        period = (doc.get("period") or "").lower()
+        name, seconds = GROK_PERIODS.get(period, (period or "plan", None))
+        resets = doc.get("resetsAt")
+        if resets:
+            try:
+                resets = datetime.fromisoformat(resets.replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            except ValueError:
+                resets = None
+        windows.append(_window(name, used, resets, seconds))
+    status = doc.get("status") or "unknown"
+    return {"provider": "grok", "account": None, "plan": doc.get("plan"), "status": "live" if windows else "unavailable",
+            "error": None if windows else f"grok usage reported {status}", "retrieved_at": now, "windows": windows,
+            "balance": None, "source": "grok-usage"}
+
+
+COMMAND_PARSERS = {"grok": from_grok_usage}
+
+
+def collect_command_accounts(accounts, errors):
+    """Agents whose quota is printed as JSON by a CLI subcommand (agents.json `quota_command`, e.g.
+    `grok usage --json`). Runs on this computer for the default login and each local account home,
+    never sends a prompt; a readable row replaces quota-cli's row for the same provider and account."""
+    from orchestrator.accounts import launch_spec
+    from orchestrator.config import Settings, catalog
+    from orchestrator.config import accounts as load_accounts
+
+    known = catalog()
+    default = [k for k, m in known.items() if m.get("quota_screen") or m.get("quota_command")]
+    enabled = Settings().list("AAO_QUOTA_SCREEN_AGENTS", default)
+    tool_env = {k: v for k, v in os.environ.items() if k.upper() != "SSLKEYLOGFILE"}
+    for cli in enabled:
+        spec = (known.get(cli) or {}).get("quota_command")
+        if not spec or spec.get("parser") not in COMMAND_PARSERS or not shutil.which(known[cli]["binary"]):
+            continue
+        configured = [a for a in load_accounts() if a.agent == cli and a.home and "local" in a.hosts and a.tier != "api"]
+        for account in [None, *configured]:
+            aid = account.id if account else None
+            env, _ = launch_spec(account, known[cli]) if account else ({}, [])
+            ok, out, err = _run(list(spec["argv"]), timeout=60, env={**tool_env, **env})
+            doc = _json(out)
+            if doc is None:
+                errors[f"{cli}-command" + (f":{aid}" if aid else "")] = err or f"{' '.join(spec['argv'])}: no JSON"
+                continue
+            row = COMMAND_PARSERS[spec["parser"]](doc)
+            row["provider"] = provider_id(cli)
+            if account:
+                row["aao_account"] = aid
+                row["plan"] = row["plan"] or account.plan
+            if row["windows"]:
+                accounts = [a for a in accounts if not (a["provider"] == row["provider"] and a.get("aao_account") == aid)]
+            elif row["error"]:
+                errors[f"{cli}-command" + (f":{aid}" if aid else "")] = row["error"]
+            if row["windows"] or not any(a["provider"] == row["provider"] for a in accounts):
+                accounts = accounts + [row]
     return accounts
 
 

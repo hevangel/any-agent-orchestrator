@@ -64,7 +64,10 @@ relocate() {
         | xargs -r sed -i "s#$src#$dst#g"
 }
 relocate /root/.codex/packages codex/packages
+# Grok Build installs into ~/.grok (bin/ and downloads/), which is the grok-data volume at run time
+relocate /root/.grok grok
 codex --version >/dev/null
+if [ -e /opt/agent-installs/grok ]; then grok --version >/dev/null; fi
 hermes chat --help >/dev/null
 EOF
 

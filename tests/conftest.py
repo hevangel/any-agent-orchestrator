@@ -164,3 +164,10 @@ def _rebuild_index():
         except (OSError, ValueError):
             continue
     (RESULT_DIR / "index.js").write_text("window.AAO_TEST_RUNS = " + json.dumps(summaries) + ";\n", encoding="utf-8")
+
+
+@pytest.fixture(autouse=True)
+def _no_live_quota_commands(monkeypatch):
+    """Unit tests never run a real agent's quota command (`grok usage --json`)."""
+    from orchestrator import quotas
+    monkeypatch.setattr(quotas, "collect_command_accounts", lambda accounts, errors: accounts)

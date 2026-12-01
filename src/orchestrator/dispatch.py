@@ -430,7 +430,10 @@ def poll(run_id):
                 result = herdr(run, "agent", "get", run["agent_name"])
                 read = herdr(run, "agent", "read", run["agent_name"], "--source", "recent-unwrapped", "--lines", "200")
                 run["result"] = read
-                status = (result.get("agent") or {}).get("agent_status")
+                agent = result.get("agent") or {}
+                status = agent.get("agent_status")
+                if agent.get("pane_id"):
+                    status = drivers.screen_status(agent.get("agent"), status, run.get("machine"), agent["pane_id"])
                 run["state"] = {"working": "running", "idle": "awaiting-review", "done": "awaiting-review"}.get(status, "needs-attention")
             elif w["channel"] == "web":
                 if run.get("result", {}).get("ok"):
