@@ -7,6 +7,7 @@ from orchestrator import web
 
 SCRIPT = r"""async page => {
   const cfg = __CFG__;
+__CHATGPT_MODE_JS__
   let stage = 'Open ChatGPT';
   try {
     await page.goto('https://chatgpt.com/', { waitUntil: 'domcontentloaded' });
@@ -16,11 +17,9 @@ SCRIPT = r"""async page => {
         || !await signedIn.isVisible()) {
       return { ok: false, reason: 'Sign in to the AAO ChatGPT browser with aao web login chatgpt.' };
     }
-    const mode = page.getByRole('button', { name: /^Switch mode, current mode: Codex/i });
-    if (await mode.isVisible()) {
-      await mode.click();
-      await page.getByRole('menuitem', { name: /^ChatGPT\b/ }).click();
-    }
+    stage = 'Switch to ChatGPT Chat';  // not Codex, and Chat rather than Work on the new chat
+    const why = await chatgptMode(page, cfg.mode, true);
+    if (why) return { ok: false, reason: stage + ': ' + why, url: page.url() };
     stage = 'Open the ChatGPT image composer';
     await page.getByRole('button', { name: 'Add files and more', exact: true }).click();
     await page.getByRole('button', { name: /^Create image\b/i }).click({ timeout: 10000 });
@@ -51,13 +50,14 @@ SCRIPT = r"""async page => {
     return { ok: false, reason: stage + ': ' + String(error.message).split('\n')[0], url: page.url() };
   }
 }"""
+SCRIPT = SCRIPT.replace("__CHATGPT_MODE_JS__", web.CHATGPT_MODE_JS, 1)
 
 
 def generate(prompt, directory, timeout_s=720, *, aspect_ratio=None, references=()):
     if aspect_ratio:
         prompt += f"\n\nUse a {aspect_ratio} aspect ratio for the output image."
     cfg = {"prompt": prompt, "directory": Path(directory).resolve().as_posix(),
-           "timeoutMs": timeout_s * 1000,
+           "timeoutMs": timeout_s * 1000, "mode": web.CHATGPT_MODE,
            "references": [Path(path).resolve().as_posix() for path in references]}
     ok, _, error = web.open_target("chatgpt")
     if not ok:

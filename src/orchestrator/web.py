@@ -21,6 +21,82 @@ from pathlib import Path
 from orchestrator.config import Settings
 from orchestrator.machines import _run
 
+# chatgpt.com shows ChatGPT or Codex in one page and remembers the last one shown, across "/" and even
+# /c/<id> chat URLs (the chat opens, the sidebar stays Codex). Since 2026-11-30 an app rail
+# (nav[data-app-navigation-rail]) replaced the "Switch mode, current mode: …" menu: its Home button is
+# selected (data-selected, aria-current="page") in ChatGPT, and clicking it returns there from Codex (to
+# "/"). For about 3 s after a load Home shows as selected even in Codex, so its state is read once it
+# has held for 4 s. A new chat has a Chat | Work composer toggle, also remembered; Work is an agent, so prompts pick
+# Chat. The older menu is still handled when the page shows it. Used by web.py, web_chats_chatgpt.py
+# and web_chatgpt_image.py (Codex itself: web_codex.py).
+CHATGPT_MODE = {
+    "home": "[data-app-navigation-rail] button[data-sidebar-destination='builtin:home']",
+    "button": "button[aria-label^='Switch mode, current mode: ']", "prefix": "Switch mode, current mode: ",
+    "want": "ChatGPT",
+    "composerMode": "[role=group][aria-label='Composer mode']", "composerWant": "Chat",
+}
+# `chatgptMode(page, m, composer)` -> null once ChatGPT is shown (and, with `composer` on a new chat,
+# its Chat toggle), else the reason it is not; null too when neither control is there (logged out:
+# the caller's own login check reports that). Clicking Home leaves the page on "/".
+CHATGPT_MODE_JS = r"""
+const chatgptMode = async (page, m, composer) => {
+  const wait = ms => page.waitForTimeout(ms);
+  const home = page.locator(m.home).first();
+  const menu = page.locator(m.button).filter({ visible: true }).first();
+  for (let k = 0; k < 20 && !await home.count() && !await menu.count(); k++) await wait(500);
+  if (await home.count()) {
+    const shown = () => home.evaluate(e => e.hasAttribute('data-selected') || e.getAttribute('aria-current') === 'page').catch(() => false);
+    // right after a load the rail shows Home selected for ~3 s, then the remembered mode: trust the
+    // state only once it has held for 4 s
+    let last = await shown(), since = Date.now();
+    for (const end = Date.now() + 20000; Date.now() < end && Date.now() - since < 4000;) {
+      await wait(300);
+      const now = await shown();
+      if (now !== last) { last = now; since = Date.now(); }
+    }
+    for (let tries = 0; tries < 3 && !await shown(); tries++) {
+      await home.click({ timeout: 5000 }).catch(() => {});
+      for (let k = 0; k < 20 && !await shown(); k++) await wait(300);
+      await wait(1000);
+    }
+    if (!await shown()) return 'could not switch to ' + m.want + ' (the Home button of the app rail stays unselected)';
+  } else if (await menu.count()) {
+    // older page: "Switch mode, current mode: X" opens a Radix menu; an item's first text line is the
+    // mode name ("ChatGPT\nCreate, learn, and explore"), so items are matched on innerText
+    const now = async () => ((await menu.getAttribute('aria-label').catch(() => '')) || '').slice(m.prefix.length);
+    for (let tries = 0; tries < 3 && await menu.count() && await now() !== m.want; tries++) {
+      for (let i = 0; i < 3 && await page.locator('[role=menu]').count(); i++) {
+        await page.locator('[role=menu]').last().focus().catch(() => {}); await page.keyboard.press('Escape'); await wait(200);
+      }
+      await menu.focus(); await page.keyboard.press('Enter');
+      const items = page.locator('[role=menu] [role=menuitem]');
+      if (!await items.first().waitFor({ timeout: 4000 }).then(() => true, () => false)) continue;
+      const i = (await items.evaluateAll(es => es.map(e => (e.innerText || '').trim().split('\n')[0]))).indexOf(m.want);
+      if (i >= 0) await items.nth(i).click({ timeout: 5000 }).catch(() => {});
+      for (let k = 0; k < 20 && await now() !== m.want; k++) await wait(300);
+      await wait(1000);
+    }
+    if (await menu.count() && await now() !== m.want) return 'could not switch to ' + m.want + ' mode';
+  }
+  const path = page.url().replace(/^https?:\/\/[^/]+/, '').split(/[?#]/)[0];
+  if (composer && /^\/?$/.test(path)) {  // the toggle is only on a new chat
+    const group = page.locator(m.composerMode).filter({ visible: true }).first();
+    for (let k = 0; k < 10 && !await group.count(); k++) await wait(300);
+    if (await group.count()) {
+      const btn = group.locator('button').filter({ hasText: new RegExp('^\s*' + m.composerWant + '\s*$') }).first();
+      if (!await btn.count()) return 'no "' + m.composerWant + '" in the composer mode toggle';
+      const on = () => btn.getAttribute('aria-pressed').then(v => v === 'true', () => false);
+      for (let tries = 0; tries < 3 && !await on(); tries++) {
+        await btn.click({ timeout: 5000 }).catch(() => {});
+        for (let k = 0; k < 10 && !await on(); k++) await wait(300);
+      }
+      if (!await on()) return 'could not select ' + m.composerWant + ' in the composer mode toggle';
+    }
+  }
+  return null;
+};
+"""
+
 # composer: selector hints in priority order (spec/web_interfaces.md); chat: whether a prompt
 # test is meaningful (remote Codex / Claude Code create cloud tasks, so they are only login-checked).
 TARGETS = {
@@ -34,8 +110,7 @@ TARGETS = {
                 "assistant": "[data-markdown-text-style='assistant-message']",
                 "busy": ["[data-talvt-turn-state]:not([data-talvt-turn-state='complete'])",
                          "button[aria-label^='Stop']", "[data-testid='stop-button']"],
-                "mode": {"button": "button[aria-label^='Switch mode, current mode: ']",
-                         "prefix": "Switch mode, current mode: ", "want": "ChatGPT"},
+                "mode": CHATGPT_MODE,
                 "chat": True},
     # Studied 2026-11: Enter sends and the URL becomes /chat/<id>; the reply is the last
     # assistant-message, data-is-streaming="true" (plus a "Stop response" button) while it is written.
@@ -118,6 +193,7 @@ LOGIN_URL = r"login|signin|sign-in|sign_in|/auth|accounts\.google\.com|oauth"
 
 PAGE_SCRIPT = r"""async page => {
   const cfg = __CFG__;
+__CHATGPT_MODE_JS__
   // passive (login wait): only look at the page; never navigate, click or type while a human logs in
   // A prompt always starts from a fresh load of its page: the reused browser may be on another chat,
   // a project page or another mode of the site, and the message would land there.
@@ -125,20 +201,14 @@ PAGE_SCRIPT = r"""async page => {
   if (!cfg.passive && (cfg.prompt ? !sameUrl || !cfg.reuse : !page.url().startsWith(cfg.url)))
     await page.goto(cfg.url, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(cfg.settleMs);
-  // sites with several modes on one page (chatgpt.com: ChatGPT | Codex): switch to the target's mode
+  // sites with several modes on one page (chatgpt.com: ChatGPT | Codex, and Chat | Work on a new chat)
   if (!cfg.passive && cfg.mode) {
-    const btn = page.locator(cfg.mode.button).filter({ visible: true }).first();
-    const now = async () => ((await btn.getAttribute('aria-label').catch(() => '')) || '').slice(cfg.mode.prefix.length);
-    for (let tries = 0; tries < 3 && await btn.count() && await now() !== cfg.mode.want; tries++) {
-      await btn.focus(); await page.keyboard.press('Enter');
-      const items = page.locator('[role=menu] [role=menuitem]');
-      if (!await items.first().waitFor({ timeout: 4000 }).then(() => true, () => false)) continue;
-      const i = (await items.evaluateAll(es => es.map(e => (e.innerText || '').trim().split('\n')[0]))).indexOf(cfg.mode.want);
-      if (i >= 0) await items.nth(i).click();
-      await page.waitForTimeout(1500);
+    const why = await chatgptMode(page, cfg.mode, !!cfg.prompt);
+    if (why) return JSON.stringify({ loggedIn: true, ok: false, url: page.url(), reason: why });
+    if (page.url().split('#')[0] !== cfg.url) {  // switching modes lands on "/": reopen the chat asked for
+      await page.goto(cfg.url, { waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(cfg.settleMs);
     }
-    if (await btn.count() && await now() !== cfg.mode.want)
-      return JSON.stringify({ loggedIn: true, ok: false, url: page.url(), reason: 'could not switch to ' + cfg.mode.want + ' mode' });
   }
   const url = page.url();
   if (new RegExp(cfg.loginUrl, 'i').test(url)) return JSON.stringify({ loggedIn: false, url, reason: 'login page' });
@@ -302,6 +372,8 @@ PAGE_SCRIPT = r"""async page => {
   return JSON.stringify({ loggedIn: true, ok: false, url: page.url(), stage, reason: 'timed out',
                           ...(cfg.assistant ? replyFields(reply) : { tail: reply.slice(-400) }) });
 }"""
+PAGE_SCRIPT = PAGE_SCRIPT.replace("__CHATGPT_MODE_JS__", CHATGPT_MODE_JS, 1)
+
 
 
 def _settings():

@@ -19,6 +19,8 @@ Things that differ from claude.ai:
   delete-group refuses a project that still has chats.
 """
 
+from orchestrator.web import CHATGPT_MODE, CHATGPT_MODE_JS
+
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 
 RECIPE = {
@@ -27,8 +29,7 @@ RECIPE = {
     "idPattern": UUID, "projectPattern": r"g-p-[0-9a-f]{32}",
     "chatUrl": "https://chatgpt.com/c/{id}", "projectUrl": "https://chatgpt.com/g/{id}/project",
     "searchResolve": True,
-    "modeButton": "button[aria-label^='Switch mode, current mode: ']", "modePrefix": "Switch mode, current mode: ",
-    "mode": "ChatGPT",
+    "mode": CHATGPT_MODE,  # ChatGPT, not Codex: they share the page and the sidebar
     # sidebar
     "toggle": "[data-app-action-sidebar-section-toggle]",
     "builtin": {"Pinned": "pinned", "Projects": "projects", "Recents": "recents"},
@@ -59,6 +60,7 @@ RECIPE = {
 
 SCRIPT = r"""async page => {
   const cfg = __CFG__, r = cfg.recipe;
+__CHATGPT_MODE_JS__
   const wait = ms => page.waitForTimeout(ms);
   const done = obj => JSON.stringify({ loggedIn: true, ...obj });
   const fail = (reason, extra) => JSON.stringify({ loggedIn: true, ok: false, reason, ...(extra || {}) });
@@ -71,26 +73,10 @@ SCRIPT = r"""async page => {
   if (!page.url().startsWith(r.origin + '/') || new RegExp(r.notPath).test(pathOf(page.url())))
     await page.goto(r.origin + '/', { waitUntil: 'domcontentloaded' });
   if (new RegExp(cfg.loginUrl, 'i').test(page.url())) return JSON.stringify({ loggedIn: false, reason: 'login page' });
-  // ChatGPT and Codex share the page and the sidebar; the mode menu says which one is shown
-  const modeBtn = page.locator(r.modeButton).filter({ visible: true }).first();
-  await modeBtn.waitFor({ timeout: 20000 }).catch(() => {});
-  const mode = async () => ((await modeBtn.getAttribute('aria-label').catch(() => '')) || '').slice(r.modePrefix.length);
-  // the menu item's first text line is the mode name ("ChatGPT\nCreate, learn, and explore"); its
-  // textContent runs the lines together, so items are matched on innerText
-  for (let tries = 0; await modeBtn.count() && tries < 3 && await mode() !== r.mode; tries++) {
-    for (let i = 0; i < 3 && await page.locator('[role=menu]').count(); i++) {
-      await page.locator('[role=menu]').last().focus().catch(() => {}); await page.keyboard.press('Escape'); await wait(200);
-    }
-    await modeBtn.focus(); await page.keyboard.press('Enter');
-    const items = page.locator('[role=menu] [role=menuitem]');
-    if (!await items.first().waitFor({ timeout: 4000 }).then(() => true, () => false)) continue;
-    const i = (await items.evaluateAll(es => es.map(e => (e.innerText || '').trim().split('\n')[0]))).indexOf(r.mode);
-    if (i < 0) continue;
-    await items.nth(i).click({ timeout: 5000 });
-    for (let k = 0; k < 20 && await mode() !== r.mode; k++) await wait(300);
-    await wait(1000);
-  }
-  const sidebarReady = () => page.locator(r.toggle).first().isVisible().catch(() => false);
+  // ChatGPT and Codex share the page and the sidebar; the page remembers which one was shown last
+  const why = await chatgptMode(page, r.mode, false);
+  if (why) return fail(why);
+  const sidebarReady = () => page.locator(r.toggle).filter({ visible: true }).first().isVisible().catch(() => false);
   let ready = false;
   for (let i = 0; i < 40 && !(ready = await sidebarReady()); i++) {
     if (i === 8) {  // sidebar folded away (narrow window): open it
@@ -137,7 +123,8 @@ SCRIPT = r"""async page => {
     const chatId = href => { const m = (href || '').match(new RegExp('/c/(' + r.idPattern + ')', 'i')); return m ? m[1].toLowerCase() : null; };
     const projectOf = href => { const m = (href || '').match(new RegExp('/g/(' + r.projectPattern + ')')); return m ? m[1] : null; };
     const heads = [], projects = [];
-    for (const t of document.querySelectorAll(r.toggle)) {
+    // the Codex sidebar stays in the page, hidden, with its own "Recents": only visible sections count
+    for (const t of [...document.querySelectorAll(r.toggle)].filter(t => t.getClientRects().length)) {
       // the section: the largest ancestor that holds this toggle and no other
       let root = t;
       while (root.parentElement && root.parentElement.querySelectorAll(r.toggle).length === 1) root = root.parentElement;
@@ -207,7 +194,7 @@ SCRIPT = r"""async page => {
       await wait(500);
       const p = projectOf(page.url());
       if (p || (i >= 5 && await page.locator(r.headerMenuButton).filter({ visible: true }).count())) {
-        await page.locator(r.toggle).first().waitFor({ timeout: 15000 }).catch(() => {});
+        await page.locator(r.toggle).filter({ visible: true }).first().waitFor({ timeout: 15000 }).catch(() => {});
         await wait(1000);
         return p;
       }
@@ -440,3 +427,5 @@ SCRIPT = r"""async page => {
   }
   }
 }"""
+SCRIPT = SCRIPT.replace("__CHATGPT_MODE_JS__", CHATGPT_MODE_JS, 1)
+
