@@ -312,7 +312,7 @@
                 "-p",
                 "{prompt}"
             ],
-            "headless_verified": false,
+            "headless_verified": true,
             "model_args": [
                 "-m",
                 "{model}"

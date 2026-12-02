@@ -33,7 +33,7 @@ Each person's settings (this computer, SSH machines, subscription accounts, perm
 
 ## Layout
 
-- `agents.json` — single source of truth for supported CLI agents (id, binary, tags `core|tier2|byok|free-tokens`, per-OS install/update commands). `install_agents.sh` and `update_agents.sh` read it with `jq`. Add an agent here, not in scripts or the Dockerfile.
+- `agents.json` — single source of truth for supported CLI agents (id, binary, tags `core|tier2|byok|free-tokens`, per-OS install/update commands; `busy_markers` for agents herdr never sees working, such as Grok Build; `quota_command` for a JSON quota subcommand). `install_agents.sh` and `update_agents.sh` read it with `jq`. Add an agent here, not in scripts or the Dockerfile.
 - `projects/` — one JSON config per parent-repo project this repo manages (`aao-project-v1`): its GitHub Project, parent repo and the tree of owned submodules (references under `external/` listed separately). Child submodule repos belong in their parent's `submodules` tree, not as separate project configs. Rebuild the tree with `aao projects sync <id>`, never by hand; see [spec/github_project.md](spec/github_project.md#project-configs).
 - `config.json` (gitignored; template `example_config.json`, schema `aao-config-v1`) — this computer, remote hosts and whether herdr runs on each, CLIs per host, every subscription/API account (multi-account per CLI), permission mode, quota sources, web-browser settings, dispatch workers and the e2e matrix. Read through `orchestrator.config`, which flattens it into the `AAO_*` names the code uses; an environment variable of the same name overrides one value. Reference and first-run walkthrough: [spec/config.md](spec/config.md).
 - `example_config.json` — committed template for `config.json` with fake data; `tests/test_config_json.py` keeps it valid. Add every new setting here and to [spec/config.md](spec/config.md).
@@ -120,7 +120,7 @@ uv run aao prices validate | lookup <model>
 uv run aao free-tokens validate
 ```
 
-Quotas are read from each agent's own `/usage` or `/status` screen through herdr; GitHub Copilot's monthly quotas come from GitHub with the signed-in `gh` token. `cargo install quota-cli` optionally adds Grok and Kimi.
+Quotas are read from each agent's own `/usage` or `/status` screen through herdr; Grok's comes from `grok usage --json` (`agents.json` `quota_command`); GitHub Copilot's monthly quotas come from GitHub with the signed-in `gh` token. `cargo install quota-cli` optionally adds Kimi.
 
 ### CLI agents (herdr)
 
