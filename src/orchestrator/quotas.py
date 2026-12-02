@@ -199,6 +199,14 @@ def from_grok_usage(doc, now=None):
 COMMAND_PARSERS = {"grok": from_grok_usage}
 
 
+def command_executable(spec, binary):
+    """The program a quota command runs: the vendor's own install folder first (`search_paths`, e.g.
+    ~/.grok/bin, where the official Grok installer puts grok.exe even before PATH picks it up), then PATH."""
+    folders = [os.path.expanduser(p) for p in spec.get("search_paths") or []]
+    found = shutil.which(binary, path=os.pathsep.join(folders)) if folders else None
+    return found or shutil.which(binary)
+
+
 def collect_command_accounts(accounts, errors):
     """Agents whose quota is printed as JSON by a CLI subcommand (agents.json `quota_command`, e.g.
     `grok usage --json`). Runs on this computer for the default login and each local account home,
@@ -213,13 +221,14 @@ def collect_command_accounts(accounts, errors):
     tool_env = {k: v for k, v in os.environ.items() if k.upper() != "SSLKEYLOGFILE"}
     for cli in enabled:
         spec = (known.get(cli) or {}).get("quota_command")
-        if not spec or spec.get("parser") not in COMMAND_PARSERS or not shutil.which(known[cli]["binary"]):
+        exe = command_executable(spec, known[cli]["binary"]) if spec and cli in known else None
+        if not spec or spec.get("parser") not in COMMAND_PARSERS or not exe:
             continue
         configured = [a for a in load_accounts() if a.agent == cli and a.home and "local" in a.hosts and a.tier != "api"]
         for account in [None, *configured]:
             aid = account.id if account else None
             env, _ = launch_spec(account, known[cli]) if account else ({}, [])
-            ok, out, err = _run(list(spec["argv"]), timeout=60, env={**tool_env, **env})
+            ok, out, err = _run([exe, *spec["argv"][1:]], timeout=60, env={**tool_env, **env})
             doc = _json(out)
             if doc is None:
                 errors[f"{cli}-command" + (f":{aid}" if aid else "")] = err or f"{' '.join(spec['argv'])}: no JSON"

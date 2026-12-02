@@ -327,6 +327,9 @@
                     "usage",
                     "--json"
                 ],
+                "search_paths": [
+                    "~/.grok/bin"
+                ],
                 "parser": "grok"
             },
             "account": {

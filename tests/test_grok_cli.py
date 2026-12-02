@@ -45,3 +45,32 @@ def test_grok_usage_json():
     assert (row["plan"], w["name"], w["used_pct"], w["resets_at"]) == ("Plus", "weekly", 55.0, "2026-12-04T05:47:07Z")
     team = quotas.from_grok_usage({"status": "managedByTeam"})
     assert not team["windows"] and team["status"] == "unavailable"
+
+
+from orchestrator.quotas import collect_command_accounts as real_collect_command_accounts  # noqa: E402
+
+USAGE = '{"status":"ok","plan":"Plus","period":"weekly","usedPercent":40.0,"resetsAt":"2026-12-04T05:47:07Z","partialFailure":null}'
+
+
+def test_grok_command_row_replaces_the_quota_cli_row(monkeypatch, tmp_path):
+    import orchestrator.config as config
+    ran = []
+    monkeypatch.setattr(quotas, "_run", lambda argv, timeout=60, env=None: ran.append(argv) or (True, USAGE, None))
+    monkeypatch.setattr(quotas, "command_executable", lambda spec, binary: "/opt/grok/bin/grok")
+    monkeypatch.setattr(config, "accounts", lambda settings=None: [])
+    monkeypatch.setenv("AAO_QUOTA_SCREEN_AGENTS", "grok")
+    old = {"provider": "grok", "source": "quota-cli", "windows": [{"name": "weekly"}]}
+    errors = {}
+    rows = real_collect_command_accounts([old], errors)
+    assert ran == [["/opt/grok/bin/grok", "usage", "--json"]] and not errors
+    (row,) = rows
+    assert (row["source"], row["plan"], row["windows"][0]["used_pct"]) == ("grok-usage", "Plus", 40.0)
+
+
+def test_official_install_folder_is_searched_before_path(monkeypatch, tmp_path):
+    exe = tmp_path / ("grok.exe" if quotas.os.name == "nt" else "grok")
+    exe.write_text("")
+    exe.chmod(0o755)
+    monkeypatch.setenv("PATH", "")
+    found = quotas.command_executable({"search_paths": [str(tmp_path)]}, "grok")
+    assert found and quotas.os.path.normcase(found) == quotas.os.path.normcase(str(exe))
