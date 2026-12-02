@@ -3,7 +3,8 @@
 Both sites use the Google account of the `gemini` login, so they share one browser profile and session
 and are read one after the other. Nothing here clicks Upgrade, Get extra usage or Add credits.
 
-- Flow: the account menu (top-right "Account details") shows "<N> Google Flow credits" and
+- Flow: the account menu (top right: Flow's `.header-user-button` around the Google account button; before
+  2026-12-02 an "Account details" button) shows "<N> Google Flow credits" and
   "Resets on <day> at <time>".
 - Gemini: gemini.google.com/usage ("Usage limits") shows the current short limit and the weekly limit as
   "<N>% used" with their reset times; one.google.com/ai/activity shows the Google AI credits balance.
@@ -21,9 +22,17 @@ FLOW_SCRIPT = r"""async page => {
   const tab = await page.context().newPage();
   try {
     await tab.goto('https://flow.google.com/', { waitUntil: 'domcontentloaded' });
-    const account = tab.getByRole('button', { name: 'Account details' });
+    // Since 2026-12-02 the menu opens from Flow's wrapper around the Google account button
+    // (.header-user-button, which intercepts clicks on that button); before, from "Account details".
+    const account = tab.locator('.header-user-button').or(tab.getByRole('button', { name: 'Account details' })).first();
     try { await account.waitFor({ timeout: 30000 }); }
-    catch { return { ok: false, loggedIn: false, url: tab.url(), reason: 'Flow is not signed in (run: aao web login gemini)' }; }
+    catch {
+      const signedOut = /accounts\.google\.com/.test(tab.url())
+        || await tab.getByRole('link', { name: /^Sign in/ }).count() || await tab.getByRole('button', { name: /^Sign in/ }).count();
+      return { ok: false, loggedIn: !signedOut, url: tab.url(),
+               reason: signedOut ? 'Flow is not signed in (run: aao web login gemini)'
+                                 : "Flow's account menu button was not found (the page layout may have changed)" };
+    }
     const badge = (await account.innerText().catch(() => '')).trim();
     await account.click({ timeout: 10000 });
     const menu = tab.locator('.cdk-overlay-container, [role=dialog]').filter({ hasText: /Google Flow credits/ }).first();
@@ -133,8 +142,17 @@ def flow_account(page, now=None):
     parsed = parse_flow(page.get("text"), now)
     if not parsed:
         return {**row, "error": "Flow's account menu showed no Google Flow credits"}
+    return {**row, **parsed, "plan": _flow_plan(page), "status": "live"}
+
+
+def _flow_plan(page):
+    """The plan badge: the old menu button's text, or the all-caps line (e.g. PRO) above Switch account."""
     badge = (page.get("badge") or "").strip()
-    return {**row, **parsed, "plan": badge if re.fullmatch(r"[A-Z][A-Za-z ]{1,20}", badge) else None, "status": "live"}
+    if re.fullmatch(r"[A-Z][A-Za-z ]{1,20}", badge):
+        return badge
+    lines = [line.strip() for line in (page.get("text") or "").splitlines() if line.strip()]
+    head = lines[:lines.index("Switch account")] if "Switch account" in lines else []
+    return next((line for line in head if re.fullmatch(r"[A-Z]{2,}(?: [A-Z]+)*", line)), None)
 
 
 _USED = re.compile(r"^(\d+(?:\.\d+)?)%\s*used$", re.I)
