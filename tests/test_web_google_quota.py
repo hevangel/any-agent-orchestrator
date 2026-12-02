@@ -73,6 +73,14 @@ def test_flow_menu_credits_are_a_monthly_balance_without_a_percentage():
     assert row["balance"] == [{"amount": 1910, "currency": "Google Flow credits", "label": "1,910 Google Flow credits"}]
 
 
+def test_flow_menu_since_2026_12_02_shows_the_plan_inside_the_menu():
+    # The menu now opens from the Google account button, whose text is empty; the plan is a line in the menu.
+    menu = FLOW_MENU.replace("someone@example.com\n", "someone@example.com\nPRO\n")
+    row = g.flow_account({"ok": True, "badge": "", "text": menu}, NOW)
+    assert row["status"] == "live" and row["plan"] == "PRO" and row["windows"][0]["remaining"] == 1910
+    assert g.flow_account({"ok": True, "badge": "", "text": FLOW_MENU}, NOW)["plan"] is None
+
+
 def test_flow_errors_are_reported_not_raised():
     assert g.flow_account({"ok": False, "reason": "Flow is not signed in"})["error"] == "Flow is not signed in"
     row = g.flow_account({"ok": True, "badge": "", "text": "Switch account\nUpgrade"})
