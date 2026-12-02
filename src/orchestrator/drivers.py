@@ -262,6 +262,72 @@ def clear_startup_forms(cli, machine, name, pane, trust_folders=True):
     return _agent_status(machine, name) == "idle", answered, screen
 
 
+def answer_visible_forms(cli, machine, pane, trust_folders=True):
+    """Answer startup forms still on screen after herdr reported the agent ready.
+
+    herdr reports Grok Build `idle` while its folder-trust dialog is up, so a prompt sent then would
+    land in the dialog. Returns (ok, answered form names, last screen); a folder-trust screen left
+    unanswered because AAO_TRUST_FOLDERS=0 is a failure."""
+    answered, screen = [], ""
+    if not catalog()[cli].get("startup_forms"):
+        return True, answered, screen
+    for _ in range(STARTUP_ATTEMPTS):
+        _, read, _ = _herdr(machine, "pane", "read", pane, "--source", "visible")
+        screen = _text(read)
+        form = match_startup_form(cli, screen, trust_folders=True)
+        if form is None:
+            return True, answered, screen
+        if form["name"] == "folder-trust" and not trust_folders:
+            return False, answered, screen
+        _herdr(machine, "pane", "send-keys", pane, *form["keys"])
+        answered.append(form["name"])
+        time.sleep(2)
+    return False, answered, screen
+
+
+def busy_markers(cli):
+    """Literal screen text that shows `cli` mid-turn (agents.json `busy_markers`), for agents whose
+    working state herdr does not detect."""
+    return list((catalog().get(cli) or {}).get("busy_markers") or [])
+
+
+def cli_for_kind(kind):
+    """The agents.json id whose `herdr_kind` is `kind`, or None."""
+    return next((cid for cid, meta in catalog().items() if kind and meta.get("herdr_kind") == kind), None)
+
+
+def screen_status(kind, status, machine, target):
+    """herdr's agent status, corrected to `working` when an agent's busy marker is on its screen.
+
+    Only agents with `busy_markers` that herdr reports idle/done/unknown cost a pane read."""
+    cli = cli_for_kind(kind)
+    if not cli or status not in ("idle", "done", "unknown") or not busy_markers(cli):
+        return status
+    ok, data, _ = _herdr(machine, "pane", "read", target, "--source", "visible", timeout=20)
+    screen = _text(data) if ok else ""
+    return "working" if any(m in screen for m in busy_markers(cli)) else status
+
+
+def wait_screen_settled(cli, machine, name, timeout, expect=None, poll=1.0):
+    """Wait for a turn to end by the agent's busy markers: True once no marker has shown for two reads
+    in a row after the turn was seen running (or after `expect` appeared, or 8 quiet reads)."""
+    deadline = time.monotonic() + timeout
+    markers = busy_markers(cli)
+    seen_busy, quiet = False, 0
+    while time.monotonic() < deadline:
+        _, read, _ = _herdr(machine, "agent", "read", name, "--source", "visible")
+        screen = _text(read)
+        if any(m in screen for m in markers):
+            seen_busy, quiet = True, 0
+        else:
+            quiet += 1
+            answered = expect is not None and re.search(expect, screen) is not None
+            if quiet >= 2 and (seen_busy or answered) or quiet >= 8:
+                return True
+        time.sleep(poll)
+    return False
+
+
 def start_interactive(cli, machine, pane, extra_args, name=None, trust_folders=True):
     """Start `cli` interactively in `pane` and get it to idle. Returns (name, error, screen, answered)."""
     kind = catalog()[cli].get("herdr_kind")
@@ -271,7 +337,11 @@ def start_interactive(cli, machine, pane, extra_args, name=None, trust_folders=T
     ok, _, err = _herdr(machine, "agent", "start", name, "--kind", kind, "--pane", pane,
                         *(["--", *extra_args] if extra_args else []), timeout=90)
     if ok:
-        return name, None, "", []
+        cleared, answered, screen = answer_visible_forms(cli, machine, pane, trust_folders)
+        if not cleared:
+            return None, (f"stopped at a startup screen after answering {answered or 'nothing'}"
+                          + ("" if trust_folders else " (folder trust is off: agents.trust_folders)")), screen, answered
+        return name, None, screen, answered
     if "blocked" not in (err or ""):
         return None, err, "", []
     cleared, answered, screen = clear_startup_forms(cli, machine, name, pane, trust_folders)
@@ -296,8 +366,15 @@ def run_herdr_agent(cli, prompt, env, extra_args, timeout, expect, machine=None,
             if err:
                 return False, screen, err, command
             _herdr(machine, "agent", "wait", name, "--until", "idle", "--timeout", "60000", timeout=75)
-            ok, _, err = _herdr(machine, "agent", "prompt", name, prompt, "--wait", "--until", "idle",
-                                "--until", "done", "--until", "blocked", timeout=timeout)
+            if busy_markers(cli):
+                # herdr never sees this agent working, so `prompt --wait` would report it stalled:
+                # submit without waiting, then follow the turn by its busy marker on screen.
+                ok, _, err = _herdr(machine, "agent", "prompt", name, prompt, timeout=30)
+                if ok and not wait_screen_settled(cli, machine, name, timeout, expect):
+                    ok, err = False, f"{cli} still busy after {timeout}s"
+            else:
+                ok, _, err = _herdr(machine, "agent", "prompt", name, prompt, "--wait", "--until", "idle",
+                                    "--until", "done", "--until", "blocked", timeout=timeout)
             if not ok and "agent_prompt_stalled" in (err or ""):
                 # The text was typed but no working state was seen: either the reply was too quick to
                 # observe, or the submit key was swallowed while the TUI was redrawing. Press Enter once

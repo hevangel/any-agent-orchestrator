@@ -70,6 +70,7 @@ This writes `.agents/skills/herdr/SKILL.md` and `.agents/skills/playwright-cli/`
 
 - **Always run Python through uv**: `uv run <command>`, `uv sync`, `uv add <package>`, `uv tool install <tool>`. Never call `python`, `pip` or `pip install` directly, and never create a virtualenv by hand. The one exception is what the collectors send to remote machines: `probe.py` and `usage_scan.py` are piped to `python3` over SSH, where uv is not installed. That is why they must stay standard-library only.
 - After installing, re-run the check command to confirm the tool is on `PATH`; open a new shell if the installer changed `PATH`.
+- Agent CLIs come from `agents.json` (`./install_agents.sh --tags core|tier2`). Grok Build (`tier2`) installs with `curl -fsSL https://x.ai/cli/install.sh | bash` or, on Windows, `irm https://x.ai/cli/install.ps1 | iex`; its owner signs in with `grok login` (or `XAI_API_KEY`).
 - Installing a tool never includes logging in. Web logins are done once by a human (`uv run aao web login <site>`); agent CLIs are logged in by their owner.
 - Report what you installed, and which version, in your first progress comment or reply.
 - **Docker is optional.** It is not a prerequisite and is never installed automatically; install it only if the human asks for the container. The Docker image already has every tool ([Dockerfile](../Dockerfile)), so inside the container there is nothing to install. Code must not require Docker: the `docker` driver mode and its e2e cases skip when the image is not built.

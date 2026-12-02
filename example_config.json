@@ -65,7 +65,7 @@
     "trust_folders": true
   },
   "quotas": {
-    "screen_agents": ["claude", "codex", "cursor", "kiro", "antigravity"],
+    "screen_agents": ["claude", "codex", "cursor", "kiro", "antigravity", "grok"],
     "web_targets": ["muse", "flow", "gemini"],
     "copilot": true
   },

@@ -17,5 +17,8 @@ link_host_file /host-creds/opencode/auth.json /root/.local/share/opencode/auth.j
 # last-used model, which `opencode run` / `kilo run` fall back to
 link_host_file /host-creds/opencode-state/model.json /root/.local/state/opencode/model.json
 link_host_file /host-creds/kilo-state/model.json /root/.local/state/kilo/model.json
+# Grok Build: login and settings from the host's ~/.grok (its program lives in /opt/agent-installs/grok)
+link_host_file /host-creds/grok/auth.json /root/.grok/auth.json
+link_host_file /host-creds/grok/config.toml /root/.grok/config.toml
 
 exec "$@"

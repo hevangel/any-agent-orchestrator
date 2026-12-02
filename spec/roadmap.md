@@ -41,6 +41,7 @@ Per [AGENTS.md](../AGENTS.md#rules), every dashboard feature must maintain featu
 | `copilot` | GitHub Copilot CLI | `copilot` | `copilot` | `copilot -p` (verified) | GitHub entitlement API | `COPILOT_HOME` (unverified) |
 | `kiro` | Kiro CLI | `kiro-cli` | `kiro` | `kiro-cli chat --no-interactive` (verified) | `/usage` | Default login only |
 | `antigravity` | Google Antigravity CLI | `agy` | `agy` | `agy -p` (verified) | `/usage` | Default login only |
+| `grok` | Grok Build CLI | `grok` | `grok` | `grok -p` (verified) | `grok usage --json` | `GROK_HOME` |
 | `opencode` | OpenCode CLI | `opencode` | `opencode` | `opencode run` (verified) | — | `XDG_DATA_HOME` (unverified) |
 | `pi` | Pi CLI | `pi` | `pi` | `pi -p` (unverified) | — | Default login only |
 

@@ -40,11 +40,14 @@ def list_agents(machine=None):
             continue
         agents = ((data or {}).get("result") or {}).get("agents") or []
         for a in agents:
+            # Agents herdr never sees working (agents.json busy_markers: Grok) are read from their screen.
+            status = drivers.screen_status(a.get("agent"), a.get("agent_status") or "unknown",
+                                           _machine_arg(label), a.get("pane_id"))
             rows.append({
                 "machine": label,
                 "name": a.get("name") or a.get("agent_name") or a.get("pane_id"),
                 "agent": a.get("agent"),
-                "status": a.get("agent_status") or "unknown",
+                "status": status,
                 "pane_id": a.get("pane_id"),
                 "workspace_id": a.get("workspace_id"),
                 "cwd": a.get("cwd"),

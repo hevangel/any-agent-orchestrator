@@ -46,7 +46,7 @@ One page, six tabs, refreshed in the background:
 
 Nothing leaves your computer: the dashboard reads the agents' own log files and asks each provider for its own quota. Remote machines are read over SSH and need only Python; nothing is installed on them.
 
-Quota numbers are read from each installed agent's own `/usage` or `/status` screen through herdr (Claude, Codex, Cursor, Kiro, Antigravity); GitHub Copilot's monthly quotas are read from GitHub with your `gh` login. Optionally `cargo install quota-cli` adds Grok and Kimi. Codex quotas also come from its own logs. Every window shows when it resets.
+Quota numbers are read from each installed agent's own `/usage` or `/status` screen through herdr (Claude, Codex, Cursor, Kiro, Antigravity), and Grok's from `grok usage --json`; GitHub Copilot's monthly quotas are read from GitHub with your `gh` login. Optionally `cargo install quota-cli` adds Kimi. Codex quotas also come from its own logs. Every window shows when it resets.
 
 ## Where agents run
 
@@ -87,7 +87,7 @@ The end-to-end run sends each agent a tiny arithmetic question: directly, in Doc
 
 | Kind of agent | Examples | How it is controlled |
 | --- | --- | --- |
-| Command-line coding agents | Claude Code, Codex, Cursor, Copilot, Kiro, Antigravity, ZCode, OpenCode, Kilo, Pi, Hermes, Muse Code | [herdr](https://herdr.dev) runs each agent in its own terminal pane and sends it prompts |
+| Command-line coding agents | Claude Code, Codex, Cursor, Copilot, Kiro, Antigravity, Grok Build, ZCode, OpenCode, Kilo, Pi, Hermes, Muse Code | [herdr](https://herdr.dev) runs each agent in its own terminal pane and sends it prompts |
 | Chat websites | Grok, Muse, Gemini, ChatGPT and remote Codex, Z.ai | [playwright-cli](https://github.com/microsoft/playwright-cli) drives the website like a person would |
 | Claude on the web | claude.ai and remote Claude Code | The Claude in Chrome extension, in your own Chrome |
 | Desktop apps | ChatGPT, Claude or Codex desktop apps | Computer use (screen control) from the Claude desktop app |

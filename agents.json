@@ -293,6 +293,71 @@
             ]
         },
         {
+            "id": "grok",
+            "name": "Grok Build CLI",
+            "binary": "grok",
+            "tags": [
+                "tier2"
+            ],
+            "install": {
+                "unix": "cursor_agent=\"$(readlink \"$HOME/.local/bin/agent\" 2>/dev/null || true)\"; curl -fsSL https://x.ai/cli/install.sh | bash && { [ -z \"$cursor_agent\" ] || ln -sfn \"$cursor_agent\" \"$HOME/.local/bin/agent\"; }",
+                "windows": "irm https://x.ai/cli/install.ps1 | iex"
+            },
+            "update": {
+                "unix": "grok update",
+                "windows": "grok update"
+            },
+            "headless": [
+                "grok",
+                "-p",
+                "{prompt}"
+            ],
+            "headless_verified": true,
+            "model_args": [
+                "-m",
+                "{model}"
+            ],
+            "herdr_kind": "grok",
+            "busy_markers": [
+                "Ctrl+c:cancel"
+            ],
+            "quota_command": {
+                "argv": [
+                    "grok",
+                    "usage",
+                    "--json"
+                ],
+                "search_paths": [
+                    "~/.grok/bin"
+                ],
+                "parser": "grok"
+            },
+            "account": {
+                "type": "env",
+                "var": "GROK_HOME",
+                "default": "~/.grok"
+            },
+            "permission": {
+                "auto": [
+                    "--permission-mode",
+                    "auto"
+                ],
+                "yolo": [
+                    "--always-approve"
+                ]
+            },
+            "startup_forms": [
+                {
+                    "name": "folder-trust",
+                    "match": "Do you trust the contents of this directory?",
+                    "keys": [
+                        "y"
+                    ],
+                    "verified": true
+                }
+            ]
+        },
+        {
             "id": "zcode",
             "name": "ZCode CLI",
             "binary": "zcode",

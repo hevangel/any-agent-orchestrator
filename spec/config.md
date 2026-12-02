@@ -40,7 +40,7 @@ uv run aao accounts --agent claude   # accounts as configured, and which one is 
 | | `monthly_usd` | what the plan costs, compared with API-equivalent cost | |
 | `agents` | `permission_mode` | `auto` (each CLI's auto-approval mode) or `yolo` (skip every check; sandboxes only) | `auto` |
 | | `trust_folders` | answer the "trust this folder?" screen from `agents.json` `startup_forms` | `true` |
-| `quotas` | `screen_agents` | agents whose `/usage` screen is read; `[]` reads none | every agent with `quota_screen` |
+| `quotas` | `screen_agents` | agents whose own quota is read: `/usage` screen (`quota_screen`) or quota command (`quota_command`, Grok); `[]` reads none | every agent with `quota_screen` or `quota_command` |
 | | `web_targets` | web subscriptions whose usage page is read; `[]` reads none | `muse`, `flow`, `gemini` |
 | | `copilot` | read Copilot quotas with the signed-in `gh` token | `true` |
 | `web` | `profile_dir` | saved browser logins, one per site; keep outside the repo | `~/.aao/browser-profiles` |

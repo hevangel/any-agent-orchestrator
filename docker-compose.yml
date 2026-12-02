@@ -66,6 +66,10 @@ services:
       # host's OpenCode auth.json (mounted under /host-creds) into the volume, so logins stay shared.
       - opencode-data:/root/.local/share/opencode
       - kilo-data:/root/.local/share/kilo
+      # Grok Build keeps its program and a SQLite database (worktrees.db) in ~/.grok, so ~/.grok is a
+      # named volume and only auth.json (and config.toml) is linked from the host's ~/.grok.
+      - grok-data:/root/.grok
+      - ${HOST_HOME:-${HOME:-${USERPROFILE}}}/.grok:/host-creds/grok
       - ${HOST_HOME:-${HOME:-${USERPROFILE}}}/.local/share/opencode:/host-creds/opencode
       # Their last-used model (model.json) decides what `run` uses; linked from the host too
       - ${HOST_HOME:-${HOME:-${USERPROFILE}}}/.local/state/opencode:/host-creds/opencode-state
@@ -81,3 +85,4 @@ volumes:
   playwright-profiles:
   opencode-data:
   kilo-data:
+  grok-data:
