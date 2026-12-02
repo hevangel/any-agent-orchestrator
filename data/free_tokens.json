@@ -1,6 +1,6 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-12-01T15:24:54.375Z",
+  "updated_at": "2026-12-02T15:47:23Z",
   "updated_by": "ChatGPT daily free-token research",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
@@ -22,7 +22,7 @@
       "url": "https://vercel.com/docs/ai-gateway/pricing",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-11-26",
+      "verified_at": "2026-12-02",
       "notes": "No credit purchase required for eligible free team; first request starts credit cycle; purchasing credits terminates recurring grant. Paid models consume the $5 balance. Auto top-up is disabled by default; leave disabled to avoid unexpected billing. No announced end date. Official pricing checked Nov 21; recurring $5/month for eligible free accounts, buying credits terminates recurring grant. Auto top-up should remain disabled. Free credits cover only a subset of models; per-model rate limits apply. Zero data retention is not included with free credits."
     },
     {
@@ -106,7 +106,7 @@
       "url": "https://openrouter.ai/nvidia/nemotron-3-ultra-550b-a55b:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-11-25",
+      "verified_at": "2026-12-02",
       "notes": "55B active / 550B total MoE, 1M context, coding/reasoning/orchestration. Free endpoint logs inputs and outputs for security and NVIDIA model improvement; do not upload confidential information or personal data. Standard OpenRouter free request caps."
     },
     {
@@ -369,7 +369,7 @@
       "url": "https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-11-25",
+      "verified_at": "2026-12-02",
       "notes": "Released Oct 15; newly cataloged, not a new launch. Text/image/video input, text output, 1M context, tool calling and JSON schema. Free endpoint logs requests for security and NVIDIA product improvement: DO NOT send confidential information or personal data, including faces/voices. OpenRouter free-model request caps; no announced expiry."
     },
     {
@@ -472,7 +472,7 @@
       "url": "https://openrouter.ai/google/gemma-4-26b-a4b-it:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-11-27",
+      "verified_at": "2026-12-02",
       "notes": "25.2B total/3.8B active MoE; 262K context; text/image/video inputs, text outputs, function calling, reasoning and structured output. Apache 2.0. Released Apr 3, not new this week. :free route requires OpenRouter key, no purchased credits; 50 requests/day and 20/minute baseline; no published expiry. Provider-specific data retention and card-on-file requirements unverified."
     },
     {
@@ -493,7 +493,7 @@
       "url": "https://openrouter.ai/google/gemma-4-31b-it:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-11-25",
+      "verified_at": "2026-12-02",
       "notes": "30.7B dense model; 262K context, text/image/video inputs and text output; tool calling and JSON mode without schema enforcement. Apache 2.0. Released Apr 2, not new this week. :free route requires OpenRouter API key, no purchased credits; 50 requests/day and 20/minute baseline; no published expiry. Data retention/card requirements unverified."
     },
     {
@@ -762,6 +762,22 @@
       "status": "active",
       "verified_at": "2026-12-01",
       "notes": "Standard free-tier inference for eligible projects; no paid upgrade required. Project quotas, card and regional eligibility unverified. Free-tier content may be used to improve products. Search and Maps grounding not available on standard free tier. Paid standard rates $0.75 input/$3.75 output per million tokens through Dec 31, then $1.50/$7.50. Replacement for deprecated Gemini 2.5 Pro from Dec 1. No announced free-tier expiry."
+    },
+    {
+      "id": "openrouter-scaledown-toolcall-free",
+      "provider": "OpenRouter / ScaleDown",
+      "offer": "Toolcall free constrained tool selection API",
+      "kind": "free-tier",
+      "amount": "$0/M input; $0/M output",
+      "agent_ids": [],
+      "access": [
+        "api"
+      ],
+      "url": "https://openrouter.ai/scaledown/toolcall:free",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-02",
+      "notes": "Released Dec 1, 2026; 1M context. Returns one schema-conforming tool call, not prose or parallel calls; application executes tools. OpenRouter API key required; no credit purchase for standard free route, card requirement and current exact request limits unverified. No announced expiry. Provider retention unverified; avoid sensitive tool arguments and disable paid model fallback. Useful for agent tool selection; not a general coding model."
     }
   ]
 }
