@@ -1,7 +1,7 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-12-02T15:47:23Z",
-  "updated_by": "ChatGPT daily free-token research",
+  "updated_at": "2026-12-03T15:16:28Z",
+  "updated_by": "ChatGPT",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
     {
@@ -169,8 +169,8 @@
       "url": "https://openrouter.ai/collections/free-models",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-11-29",
-      "notes": "Model openrouter/free routes to an eligible zero-priced model, which may vary per call. OpenRouter :free variants require no credit purchase; default 50 requests/day and 20/min, 1,000/day after $10 purchased. No fixed token allowance. Verified OpenRouter free catalog: :free models are 20 requests/min and 50/day, rising to 1,000/day after a qualifying $10 credit purchase; failed requests count toward daily cap."
+      "verified_at": "2026-12-03",
+      "notes": "Model openrouter/free routes to an eligible zero-priced model, which may vary per call. OpenRouter :free variants require no credit purchase; default 50 requests/day and 20/min, 1,000/day after $10 purchased. No fixed token allowance. Verified OpenRouter free catalog: :free models are 20 requests/min and 50/day, rising to 1,000/day after a qualifying $10 credit purchase; failed requests count toward daily cap. Official collection reconfirmed 20 RPM, 50 requests/day without purchase or 1000/day after $10 credit purchase."
     },
     {
       "id": "kinogenie-trial-video-image",
@@ -371,27 +371,6 @@
       "status": "active",
       "verified_at": "2026-12-02",
       "notes": "Released Oct 15; newly cataloged, not a new launch. Text/image/video input, text output, 1M context, tool calling and JSON schema. Free endpoint logs requests for security and NVIDIA product improvement: DO NOT send confidential information or personal data, including faces/voices. OpenRouter free-model request caps; no announced expiry."
-    },
-    {
-      "id": "openrouter-recursive-flint",
-      "provider": "OpenRouter / Recursive",
-      "offer": "Flint free agentic coding API",
-      "kind": "free-tier",
-      "amount": "$0/M input; $0/M output",
-      "agent_ids": [
-        "opencode",
-        "pi",
-        "hermes",
-        "kilo"
-      ],
-      "access": [
-        "api"
-      ],
-      "url": "https://openrouter.ai/recursive/flint-v1.0:free",
-      "expires": null,
-      "status": "active",
-      "verified_at": "2026-11-20",
-      "notes": "Released Oct 21; newly cataloged, not a new launch. 262K context, 40B total/2.5B active MoE built for codebase edits, tests and debugging; tools and JSON (not schema-enforced). Free OpenRouter endpoint rate-limited, no credit purchase needed; no published expiry; provider data policy unverified."
     },
     {
       "id": "openrouter-respan-span-01-lite-free",
@@ -690,7 +669,7 @@
       "url": "https://www.qiniu.com/ai/model/qiniu/conatus-free",
       "expires": "2026-12-31",
       "status": "active",
-      "verified_at": "2026-12-01",
+      "verified_at": "2026-12-03",
       "notes": "Identity verification required; no purchase stated for baseline, higher allowance purchase-gated. Free-only model rejects calls when quota exhausted; no paid fallback. OpenAI-compatible and Messages API. Card, regional eligibility, rate limits and retention unverified. Official model page now states Oct 24–Dec 31 23:59; extended from previously recorded Nov 30."
     },
     {
@@ -706,7 +685,7 @@
       "url": "https://www.kimi.com/news/kimi-for-science-program",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-11-30",
+      "verified_at": "2026-12-03",
       "notes": "First application deadline Dec 8; later rounds announced. Award subject to review for science/engineering researchers; not cash. No purchase stated; card, regional eligibility, credit expiry, rate limits, retention and paid fallback unverified."
     },
     {
@@ -778,6 +757,43 @@
       "status": "active",
       "verified_at": "2026-12-02",
       "notes": "Released Dec 1, 2026; 1M context. Returns one schema-conforming tool call, not prose or parallel calls; application executes tools. OpenRouter API key required; no credit purchase for standard free route, card requirement and current exact request limits unverified. No announced expiry. Provider retention unverified; avoid sensitive tool arguments and disable paid model fallback. Useful for agent tool selection; not a general coding model."
+    },
+    {
+      "id": "openrouter-recursive-flint-v1-1",
+      "provider": "OpenRouter / Recursive",
+      "offer": "Flint 1.1 free agentic coding API",
+      "kind": "free-tier",
+      "amount": "$0/M input; $0/M output",
+      "agent_ids": [
+        "opencode",
+        "pi",
+        "hermes",
+        "kilo"
+      ],
+      "access": [
+        "api"
+      ],
+      "url": "https://openrouter.ai/recursive/flint-v1.1:free",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-03",
+      "notes": "Released Dec 2; 39.8B total/2.5B active MoE, 262144 context, tool calling and JSON without schema enforcement. No credit purchase required; 20 requests/minute, 50/day or 1000/day after qualifying $10 credit purchase. Card and retention unverified; no announced expiry. Pin free model ID and avoid paid fallback."
+    },
+    {
+      "id": "luma-ai-ltd-starter-media-credits",
+      "provider": "Luma AI LTD",
+      "offer": "Starter image-to-video credits",
+      "kind": "one-time",
+      "amount": "1,000 free credits",
+      "agent_ids": [],
+      "access": [
+        "web"
+      ],
+      "url": "https://luma.ai/image-to-video",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-03",
+      "notes": "Separate from LumaLabs Dream Machine. Eligible new email-verified accounts, no card or subscription; prior orders/free benefits and some email providers excluded. Fast 5s without audio 300 credits, with audio 705, Max without audio 555. One-time, no renewal; expiry, throughput, retention, paid fallback and API/MCP credit eligibility unverified."
     }
   ]
 }
