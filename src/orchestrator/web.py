@@ -167,6 +167,10 @@ TARGETS = {
              "chat": False},
     "flow-music": {"url": "https://www.flowmusic.app/",
                    "composer": ["[aria-label='Chat message']"], "chat": False},
+    "dreamina": {"url": "https://dreamina.capcut.com/ai-tool/home",
+                 "composer": ["[role='textbox'][aria-label='Prompt']", "textarea", "div[contenteditable='true']"],
+                 "loggedOut": "button:has-text('Sign in to start creating'), [role='button']:has-text('Sign in')",
+                 "chat": False},
     "muse": {"url": "https://muse.ai/",
              "composer": ["textarea[placeholder='Message']", "textarea", "div[contenteditable='true']"],
              "send": "button[aria-label='Send']",
@@ -223,7 +227,8 @@ __CHATGPT_MODE_JS__
   // Several sites let guests chat; a visible "Sign in" / "Log in" control means we are a guest.
   const signIn = /^\s*(sign in|log in|login|sign up|get started|continue with google)\s*$/i;
   const guest = await page.getByRole('button', { name: signIn }).or(page.getByRole('link', { name: signIn }))
-    .first().isVisible().catch(() => false);
+    .first().isVisible().catch(() => false)
+    || (cfg.loggedOut && await page.locator(cfg.loggedOut).first().isVisible().catch(() => false));
   if (guest) return JSON.stringify({ loggedIn: false, guest: true, url, reason: 'guest session (sign-in button visible)' });
   if (!cfg.prompt) return JSON.stringify({ loggedIn: true, url });
 
@@ -477,7 +482,7 @@ def _run_page(target, prompt=None, expect=None, timeout_s=120, settle_ms=4000, p
                "reuse": bool(url),  # an existing chat already open may be used as it is
                "files": paths, "repo": repo, "composeMode": mode.capitalize() if mode else None,
                "reasoningHeader": target == "grok",
-               **{k: cfg.get(k) for k in ("send", "user", "assistant", "busy", "strip", "mode", "status", "segment", "attach", "pace")}}
+               **{k: cfg.get(k) for k in ("send", "user", "assistant", "busy", "strip", "mode", "status", "segment", "attach", "pace", "loggedOut")}}
     return run_script(target, PAGE_SCRIPT.replace("__CFG__", json.dumps(payload)), timeout_s + 60)
 
 
