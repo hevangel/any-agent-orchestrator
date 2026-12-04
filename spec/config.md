@@ -43,6 +43,7 @@ uv run aao accounts --agent claude   # accounts as configured, and which one is 
 | `quotas` | `screen_agents` | agents whose own quota is read: `/usage` screen (`quota_screen`) or quota command (`quota_command`, Grok); `[]` reads none | every agent with `quota_screen` or `quota_command` |
 | | `web_targets` | web subscriptions whose usage page is read; `[]` reads none | `muse`, `flow`, `gemini` |
 | | `copilot` | read Copilot quotas with the signed-in `gh` token | `true` |
+| | `zai` | read Z.ai Coding Plan quotas with the local Z.ai API key (`ZAI_API_KEY` or `~/.zai/auth.json`) | `true` |
 | `web` | `profile_dir` | saved browser logins, one per site; keep outside the repo | `~/.aao/browser-profiles` |
 | | `browser` | `chrome` (installed Chrome; needed for Google sign-in) or empty for bundled Chromium | |
 | | `headed` | visible browser window (fewer bot checks) | `true` |

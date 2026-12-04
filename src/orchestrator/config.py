@@ -31,6 +31,7 @@ FLAT_KEYS = {
     ("quotas", "screen_agents"): "AAO_QUOTA_SCREEN_AGENTS",
     ("quotas", "web_targets"): "AAO_QUOTA_WEB_TARGETS",
     ("quotas", "copilot"): "AAO_QUOTA_COPILOT",
+    ("quotas", "zai"): "AAO_QUOTA_ZAI",
     ("web", "profile_dir"): "AAO_WEB_PROFILE_DIR",
     ("web", "browser"): "AAO_WEB_BROWSER",
     ("web", "headed"): "AAO_WEB_HEADED",
@@ -314,7 +315,7 @@ def _typed(name, value):
         return json.loads(value)
     if name in NONE_WHEN_EMPTY:
         return [] if value.strip().lower() == "none" else _split(value)
-    if name in ("AAO_TRUST_FOLDERS", "AAO_QUOTA_COPILOT", "AAO_WEB_HEADED", "AAO_WEB_KEEP_OPEN"):
+    if name in ("AAO_TRUST_FOLDERS", "AAO_QUOTA_COPILOT", "AAO_QUOTA_ZAI", "AAO_WEB_HEADED", "AAO_WEB_KEEP_OPEN"):
         return _bool(value)
     if name in ("AAO_LOCAL_CLIS", "AAO_E2E_MODES", "AAO_E2E_CLIS", "AAO_E2E_WEB"):
         return _split(value)

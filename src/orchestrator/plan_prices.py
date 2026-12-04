@@ -21,11 +21,11 @@ SCHEMA = "plan-prices-v1"
 # quota provider -> vendor in plan_prices.json. Providers sharing a vendor share one subscription;
 # the order here decides which of them carries its price.
 VENDORS = {"claude": "claude", "codex": "chatgpt", "gemini": "google", "flow": "google", "agy": "google",
-           "copilot": "copilot", "cursor": "cursor", "kiro": "kiro", "grok": "grok", "muse": "muse"}
+           "copilot": "copilot", "cursor": "cursor", "kiro": "kiro", "grok": "grok", "muse": "muse", "zcode": "zai"}
 VENDOR_NAMES = {"claude": "Claude", "chatgpt": "ChatGPT", "google": "Google AI", "copilot": "GitHub Copilot",
-                "cursor": "Cursor", "kiro": "Kiro", "grok": "Grok", "muse": "Muse"}
+                "cursor": "Cursor", "kiro": "Kiro", "grok": "Grok", "muse": "Muse", "zai": "Z.ai"}
 # Words a quota screen puts around the plan name ("KIRO PRO MAX", "Muse Free", "Google AI Pro").
-_NOISE = re.compile(r"\b(?:kiro|muse|claude|chatgpt|github|copilot|cursor|google ai|google|grok|plan|subscription)\b")
+_NOISE = re.compile(r"\b(?:kiro|muse|claude|chatgpt|github|copilot|cursor|google ai|google|grok|z\.ai|zai|zcode|glm|coding|plan|subscription)\b")
 
 
 def normalize(name):
