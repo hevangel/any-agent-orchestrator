@@ -5,6 +5,7 @@ Sources, best first:
                          Claude, Codex, Cursor, Kiro, Antigravity
   Agent quota commands   a CLI subcommand printing JSON (agents.json quota_command): Grok `grok usage --json`
   Copilot entitlement    GitHub's copilot_internal/user document read with the gh token: Copilot
+  Z.ai Coding Plan API   Z.ai's monitor/usage/quota/limit endpoint read with the local Z.ai API key: Z.ai
   quota-cli usage --json Grok and others without a quota screen; replaced by a readable screen
   Codex session logs     rate_limits recorded in ~/.codex/sessions when no Codex screen was read
   Web usage pages        the site's own usage panel in the saved browser profile: Muse (web_muse.quota)
@@ -101,6 +102,7 @@ def collect():
     accounts = collect_screen_accounts(accounts, errors)
     accounts = collect_command_accounts(accounts, errors)
     accounts = collect_copilot_accounts(accounts, errors, tool_env)
+    accounts = collect_zai_accounts(accounts, errors, tool_env)
     accounts = collect_web_accounts(accounts, errors)
     if not any(a["provider"] == "codex" and not a.get("aao_account") and a.get("windows") for a in accounts):
         try:
@@ -309,6 +311,158 @@ def collect_copilot_accounts(accounts, errors, env=None):
         accounts = [a for a in accounts if a["provider"] != "copilot" or a.get("aao_account")] + [row]
     elif not any(a["provider"] == "copilot" for a in accounts):
         accounts = accounts + [row]
+    return accounts
+
+
+ZAI_QUOTA_URL = "https://api.z.ai/api/monitor/usage/quota/limit"
+ZAI_UNIT_SECONDS = {3: 3600, 5: 2592000, 6: 604800}
+
+
+def _zai_window_name_seconds(limit_type, unit, number):
+    if isinstance(number, (int, float)) and not isinstance(number, bool) and number > 0:
+        if unit == 3:
+            return f"{number:g}-hour", int(3600 * number)
+        if unit == 6:
+            return ("weekly" if number == 1 else f"{number:g}-week"), int(604800 * number)
+        if unit == 5:
+            return ("monthly" if number == 1 else f"{number:g}-month"), int(2592000 * number)
+    return f"{limit_type or 'quota'} (unit {unit}, number {number})", None
+
+
+def from_zai_quota(data, now=None):
+    """Windows from Z.ai's Coding Plan quota endpoint (GET /api/monitor/usage/quota/limit).
+
+    `TOKENS_LIMIT` entries carry the 5-hour (unit 3) and weekly (unit 6) token quotas; `TIME_LIMIT`
+    carries the monthly MCP / web-tool quota (unit 5) with call counts (`usage`, `currentValue`,
+    `remaining`). An account without an active Coding Plan returns `success: false` naming the
+    missing coding plan and yields no windows.
+    """
+    now = now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if isinstance(data, dict) and data.get("success") is False and "coding plan" in str(data.get("msg") or "").lower():
+        return {"provider": "zcode", "account": None, "plan": None, "status": "unavailable",
+                "error": "no active Z.ai Coding Plan", "retrieved_at": now, "windows": [],
+                "balance": None, "source": "zai-api"}
+    if not isinstance(data, dict) or data.get("code") != 200 or data.get("success") is not True:
+        msg = data.get("msg") if isinstance(data, dict) else None
+        raise ValueError(msg or "Z.ai quota API returned an unsuccessful response")
+    body = data.get("data") or {}
+    if not isinstance(body, dict) or not isinstance(body.get("limits"), list):
+        raise ValueError("Invalid Z.ai quota response: missing limits")
+    level = body.get("level")
+    plan = level.strip().capitalize() if isinstance(level, str) and level.strip().islower() else (
+        level.strip() if isinstance(level, str) and level.strip() else None)
+    windows = []
+    for item in body["limits"]:
+        if not isinstance(item, dict):
+            continue
+        limit_type = item.get("type") or ""
+        name, seconds = _zai_window_name_seconds(limit_type, item.get("unit"), item.get("number"))
+        scope = "MCP" if limit_type == "TIME_LIMIT" else None
+        usage = item.get("usage")
+        current = item.get("currentValue")
+        remaining = item.get("remaining")
+        pct = item.get("percentage")
+        has_counts = (isinstance(usage, (int, float)) and not isinstance(usage, bool) and usage > 0
+                      and isinstance(current, (int, float)) and not isinstance(current, bool))
+        if has_counts:
+            used_pct = round(current / usage * 100, 2)
+        elif isinstance(pct, (int, float)) and not isinstance(pct, bool):
+            used_pct = float(pct)
+        else:
+            used_pct = None
+        reset_ms = item.get("nextResetTime")
+        resets_at = (_iso(reset_ms / 1000.0)
+                     if isinstance(reset_ms, (int, float)) and not isinstance(reset_ms, bool) and reset_ms > 0
+                     else None)
+        window = _window(name, used_pct, resets_at, seconds=seconds, scope=scope)
+        if isinstance(usage, (int, float)) and not isinstance(usage, bool) and usage > 0:
+            window["limit"] = usage
+            if isinstance(current, (int, float)) and not isinstance(current, bool):
+                window["used"] = current
+            if isinstance(remaining, (int, float)) and not isinstance(remaining, bool):
+                window["remaining"] = remaining
+        windows.append(window)
+    windows.sort(key=lambda w: (w["scope"] is not None, w["seconds"] if w["seconds"] is not None else float("inf")))
+    return {"provider": "zcode", "account": None, "plan": plan, "status": "live" if windows else "unavailable",
+            "error": None if windows else "no Z.ai quota windows in response", "retrieved_at": now,
+            "windows": windows, "balance": None, "source": "zai-api"}
+
+
+def _zai_api_key(env=None, home=None):
+    """Read an existing Z.ai API key from env (`ZAI_API_KEY` / `GLM_API_KEY`) or local CLI auth files."""
+    source_env = os.environ if env is None else env
+    for var in ("ZAI_API_KEY", "GLM_API_KEY"):
+        val = (source_env.get(var) or "").strip()
+        if val:
+            return val
+    home = home or os.path.expanduser("~")
+    candidates = [
+        (os.path.join(home, ".zai", "auth.json"), ("apiKey", "api_key", "key")),
+        (os.path.join(home, ".config", "openusage", "zai.json"), ("apiKey", "api_key", "key")),
+        (os.path.join(home, ".config", "zai", "key.json"), ("apiKey", "api_key", "key")),
+        (os.path.join(home, ".local", "share", "opencode", "auth.json"), None),
+    ]
+    for path, keys in candidates:
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, encoding="utf-8") as handle:
+                doc = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(doc, dict):
+            continue
+        if keys:
+            for k in keys:
+                val = doc.get(k)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+        else:
+            for section in ("zai-coding-plan", "zai"):
+                entry = doc.get(section)
+                if isinstance(entry, dict):
+                    val = entry.get("key") or entry.get("apiKey")
+                    if isinstance(val, str) and val.strip():
+                        return val.strip()
+    return None
+
+
+def collect_zai_accounts(accounts, errors, env=None):
+    """Z.ai Coding Plan quotas, read with the local Z.ai API key (AAO_QUOTA_ZAI=0 disables).
+    Checks the default local key (`ZAI_API_KEY`, `~/.zai/auth.json`, ...) and any configured local
+    `zcode` account with `secret_env`. A readable row replaces quota-cli's row; a failure leaves it."""
+    from orchestrator.config import Settings
+    from orchestrator.config import accounts as load_accounts
+    from orchestrator.state import http_get_json
+
+    if Settings().get("AAO_QUOTA_ZAI", "1") == "0":
+        return accounts
+    source_env = os.environ if env is None else env
+    targets = []
+    default_key = _zai_api_key(source_env)
+    if default_key:
+        targets.append((None, default_key))
+    for acct in load_accounts():
+        if acct.agent == "zcode" and acct.secret_env and "local" in acct.hosts:
+            key = (source_env.get(acct.secret_env) or "").strip()
+            if key:
+                targets.append((acct, key))
+    for account, key in targets:
+        aid = account.id if account else None
+        try:
+            data = http_get_json(ZAI_QUOTA_URL, {"Authorization": f"Bearer {key}",
+                                                 "Accept": "application/json"}, timeout=20)
+            row = from_zai_quota(data)
+        except Exception as exc:  # network, 401/403, or changed document
+            errors["zai-api" + (f":{aid}" if aid else "")] = str(exc)
+            continue
+        if account:
+            row["aao_account"] = aid
+            row["plan"] = row["plan"] or account.plan
+        if row["windows"]:
+            accounts = [a for a in accounts if not (a["provider"] == "zcode" and a.get("aao_account") == aid)] + [row]
+        elif not any(a["provider"] == "zcode" and a.get("aao_account") == aid for a in accounts):
+            accounts = accounts + [row]
     return accounts
 
 

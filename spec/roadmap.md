@@ -49,7 +49,7 @@ Per [AGENTS.md](../AGENTS.md#rules), every dashboard feature must maintain featu
 
 | Agent ID | Name | Binary | Headless | Notes / Not yet implemented |
 | --- | --- | --- | --- | --- |
-| `zcode` | ZCode CLI | `zcode` | `zcode run` (verified) | No `herdr_kind`; `ZAI_API_KEY` account switching unverified; no quota screen |
+| `zcode` | ZCode CLI | `zcode` | `zcode run` (verified) | No `herdr_kind`; `ZAI_API_KEY` account switching unverified; quotas read via Z.ai Coding Plan API (`quotas.collect_zai_accounts`) |
 | `hermes` | Hermes Agent | `hermes` | `hermes chat -q` (verified) | No `herdr_kind`; uses `-p {profile}` accounts; no quota screen |
 | `kilo` | Kilo CLI | `kilo` | `kilo run` (verified) | No `herdr_kind`; `XDG_DATA_HOME` account switching unverified; no quota screen |
 | `muse` | Muse Code CLI | `muse` | `muse exec` (verified) | No `herdr_kind`; CLI quota screen not wired (web quota via `aao web quota muse`) |

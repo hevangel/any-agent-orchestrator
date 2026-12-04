@@ -67,7 +67,8 @@
   "quotas": {
     "screen_agents": ["claude", "codex", "cursor", "kiro", "antigravity", "grok"],
     "web_targets": ["muse", "flow", "gemini"],
-    "copilot": true
+    "copilot": true,
+    "zai": true
   },
   "web": {
     "profile_dir": "~/.aao/browser-profiles",
