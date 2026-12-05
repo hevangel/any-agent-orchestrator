@@ -1,6 +1,6 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-12-04T15:04:40Z",
+  "updated_at": "2026-12-05T15:58:00Z",
   "updated_by": "ChatGPT",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
@@ -85,7 +85,7 @@
       "url": "https://openrouter.ai/baidu/ernie-5.5-flash-preview:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-04",
+      "verified_at": "2026-12-05",
       "notes": "Tool calling and structured outputs, ~1M context; OpenRouter :free rate limits; provider-specific data retention should be checked."
     },
     {
@@ -106,7 +106,7 @@
       "url": "https://openrouter.ai/nvidia/nemotron-3-ultra-550b-a55b:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-04",
+      "verified_at": "2026-12-05",
       "notes": "55B active / 550B total MoE, 1M context, coding/reasoning/orchestration. Free endpoint logs inputs and outputs for security and NVIDIA model improvement; do not upload confidential information or personal data. Standard OpenRouter free request caps."
     },
     {
@@ -169,7 +169,7 @@
       "url": "https://openrouter.ai/collections/free-models",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-04",
+      "verified_at": "2026-12-05",
       "notes": "Model openrouter/free routes to an eligible zero-priced model, which may vary per call. OpenRouter :free variants require no credit purchase; default 50 requests/day and 20/min, 1,000/day after $10 purchased. No fixed token allowance. Verified OpenRouter free catalog: :free models are 20 requests/min and 50/day, rising to 1,000/day after a qualifying $10 credit purchase; failed requests count toward daily cap. Official collection reconfirmed 20 RPM, 50 requests/day without purchase or 1000/day after $10 credit purchase."
     },
     {
@@ -369,7 +369,7 @@
       "url": "https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-04",
+      "verified_at": "2026-12-05",
       "notes": "Released Oct 15; newly cataloged, not a new launch. Text/image/video input, text output, 1M context, tool calling and JSON schema. Free endpoint logs requests for security and NVIDIA product improvement: DO NOT send confidential information or personal data, including faces/voices. OpenRouter free-model request caps; no announced expiry."
     },
     {
@@ -669,7 +669,7 @@
       "url": "https://www.qiniu.com/ai/model/qiniu/conatus-free",
       "expires": "2026-12-31",
       "status": "active",
-      "verified_at": "2026-12-03",
+      "verified_at": "2026-12-05",
       "notes": "Identity verification required; no purchase stated for baseline, higher allowance purchase-gated. Free-only model rejects calls when quota exhausted; no paid fallback. OpenAI-compatible and Messages API. Card, regional eligibility, rate limits and retention unverified. Official model page now states Oct 24–Dec 31 23:59; extended from previously recorded Nov 30."
     },
     {
@@ -687,23 +687,6 @@
       "status": "active",
       "verified_at": "2026-12-03",
       "notes": "First application deadline Dec 8; later rounds announced. Award subject to review for science/engineering researchers; not cash. No purchase stated; card, regional eligibility, credit expiry, rate limits, retention and paid fallback unverified."
-    },
-    {
-      "id": "hiapi-mai-image-2-7-launch",
-      "provider": "HiAPI",
-      "offer": "MAI Image 2.7 launch discount",
-      "kind": "promo",
-      "amount": "20% off",
-      "agent_ids": [],
-      "access": [
-        "api",
-        "web"
-      ],
-      "url": "https://hiapi.ai/en/promotions/mai-image-2-7-launch-8-fold",
-      "expires": "2026-12-05",
-      "status": "active",
-      "verified_at": "2026-12-04",
-      "notes": "PAID inference; automatic discount Nov 28–Dec 5 for four standard/Flash generation and editing endpoints, 1–5 reference images. Normal pricing resumes; card, rate limits, retention and stacking unverified."
     },
     {
       "id": "hiapi-magi-2-launch",
@@ -845,6 +828,39 @@
       "status": "active",
       "verified_at": "2026-12-04",
       "notes": "PAID API/Playground; three avatar video routes. Image-to-video 1080p $0.0572/sec, 2K $0.1001/sec; audio determines duration, HTTPS inputs must be accessible. Card, throughput, input retention and exact expiry time unverified; normal pricing resumes. Temporary output storage about seven days."
+    },
+    {
+      "id": "openrouter-tinsel-alpha",
+      "provider": "OpenRouter / Stealth",
+      "offer": "Tinsel Alpha free feedback preview",
+      "kind": "promo",
+      "amount": "$0 prompt and completion tokens",
+      "agent_ids": [],
+      "access": [
+        "api"
+      ],
+      "url": "https://openrouter.ai/stealth/tinsel-alpha",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-05",
+      "notes": "Released Dec 4; 1,048,576 context, tool calling and JSON schema output; text, image, video, file and audio inputs, text output. Anonymous provider may retain prompts and completions but not train on them. No announced end date; card, funded-account requirement and exact rate limits unverified. Not a :free suffix route; do not assume standard free-route quotas. Disable paid fallback; verify pricing before unattended runs."
+    },
+    {
+      "id": "hiapi-flux-3-1-launch",
+      "provider": "HiAPI",
+      "offer": "FLUX 3.1 launch discount",
+      "kind": "promo",
+      "amount": "20% off",
+      "agent_ids": [],
+      "access": [
+        "api",
+        "web"
+      ],
+      "url": "https://hiapi.ai/en/models/flux-3.1-text-to-image",
+      "expires": "2026-12-12",
+      "status": "active",
+      "verified_at": "2026-12-05",
+      "notes": "PAID inference; released Dec 5. Quality text-to-image promotional prices $0.03432/1K, $0.06864/2K, $0.320/4K per image. Quality/Fast generation and editing pipelines listed; editing supports up to 10 HTTPS references. Card, throughput, retention and exact expiry time unverified. Normal pricing resumes."
     }
   ]
 }
