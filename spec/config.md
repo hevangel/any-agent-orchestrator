@@ -46,7 +46,7 @@ uv run aao accounts --agent claude   # accounts as configured, and which one is 
 | | `zai` | read Z.ai Coding Plan quotas with the local Z.ai API key (`ZAI_API_KEY` or `~/.zai/auth.json`) | `true` |
 | `web` | `profile_dir` | saved browser logins, one per site; keep outside the repo | `~/.aao/browser-profiles` |
 | | `browser` | `chrome` (installed Chrome; needed for Google sign-in) or empty for bundled Chromium | |
-| | `headed` | visible browser window (fewer bot checks) | `true` |
+| | `headed` | visible browser window (fewer bot checks); web quota reads ignore it and stay headless | `true` |
 | | `keep_open` | keep browsers open between commands | `true` |
 | `dispatch` | `workers` | agents, paths and capabilities allowed to receive work ([dispatch rules](github_project.md)) | `[]` |
 | `e2e` | `modes`, `clis`, `web`, `accounts`, `timeout`, `agent_cwd`, `models.<cli>` | end-to-end matrix ([testing.md](testing.md)) | |

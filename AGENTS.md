@@ -101,7 +101,7 @@ uv run aao codex attention [<t>] [--json]|answer <t> --choice <option|button>|--
 uv run aao code sessions|read <s>|send <s> --prompt ..|new --prompt .. [--repo --env --permission]|wait <s> [--wait]   # Claude Code on the web (web_code.py)
 uv run aao code projects|project <name>|project-send <name> --prompt ..   # Projects (beta)
 uv run aao flow status|projects|new [--title]|read <p> [--type]|download <p> <media> [--to --quality]|upload <p> <file>..|options|delete <p> --yes   # Google Flow projects and media; upscales spend credits
-uv run aao web quota muse|flow|gemini [--json]   # read-only: Muse weekly limit and top-up tokens, Flow credits, Gemini usage limits (also on the Quotas tab)
+uv run aao web quota muse|flow|gemini [--json]   # read-only, headless (no window; an already open browser gets a background tab): Muse weekly limit and top-up tokens, Flow credits, Gemini usage limits (also on the Quotas tab)
 uv run aao web library gemini [--type all|media|documents] [--limit N] [--json]   # list Gemini Library documents and media
 uv run aao web download gemini (--item N|TITLE ... | --all) [--limit N] [--out DIR] [--json]   # download media from Gemini Library
 uv run aao web close [--all]              # browsers stay open between commands (AAO_WEB_KEEP_OPEN=0 to close each time)
@@ -191,6 +191,7 @@ Follow `mailbox/AGENTS_MAILBOX.md` exactly: one immutable JSON file per registra
 - Keep paths cross-platform (Windows and Linux); shell scripts need LF endings (`.gitattributes`).
 - After every code change, check and update the relevant documentation in the same change so it stays accurate to what the code supports.
 - **Dashboard feature parity (web GUI, TUI, and CLI):** whenever you add or change a feature on the dashboard, implement it across all three surfaces — the web GUI (`dashboard/index.html` + `src/orchestrator/server.py`), the terminal TUI (`src/orchestrator/tui.py`), and the CLI (`src/orchestrator/cli.py`) — so the TUI and CLI always maintain feature parity with the web GUI.
+- Quota checks never pop up a browser: web quota readers open the browser headless and, when it is already open, read in a background tab (`web.quiet_tab`). Agents checking quotas use `aao web quota` / `aao collect quotas`, not a visible browser (playwright-cli `--headed`, Claude in Chrome or the built-in browser).
 - Never automate entering passwords or 2FA on a web target; a human logs in once (`aao web login`) and the profile is persisted outside the repo.
 - herdr control is deterministic code in `drivers.py`, never an LLM call. Agents start in `config.json` `agents.permission_mode` (auto by default, yolo optional); folder-trust and other known startup screens are answered only from `agents.json` `startup_forms` (literal match → fixed keys). Login screens are never answered.
 - Every pytest run is recorded in `tests/result/` (gitignored) and viewed with `tests/index.html`; give new e2e tests evidence through the `evidence` fixture.

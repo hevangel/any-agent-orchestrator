@@ -102,3 +102,19 @@ def test_collector_reports_failures_and_can_be_disabled(monkeypatch):
     monkeypatch.setattr("orchestrator.config.Settings", lambda: Settings(env={"AAO_QUOTA_WEB_TARGETS": "none"}))
     monkeypatch.setattr(web_muse, "quota", lambda: (_ for _ in ()).throw(AssertionError("disabled")))
     assert quotas.collect_web_accounts([], {}) == []
+
+
+def test_quota_scripts_use_a_background_tab_never_newpage(monkeypatch):
+    """A quota read must not raise an already open (headed) browser: every reader opens its tab with
+    web.quiet_tab (CDP background target), never a plain newPage() that activates the window."""
+    from orchestrator import web, web_quota_google
+
+    for script in (web_muse.QUOTA_SCRIPT, web_quota_google.FLOW_SCRIPT, web_quota_google.GEMINI_SCRIPT):
+        assert "(__QUIET_TAB__)(page)" in script and "context().newPage()" not in script
+    filled = web.quiet_tab(web_muse.QUOTA_SCRIPT)
+    assert "__QUIET_TAB__" not in filled and "background: true" in filled
+    seen = []
+    monkeypatch.setattr(web_muse.web, "is_open", lambda target: True)
+    monkeypatch.setattr(web_muse.web, "run_script", lambda target, script, timeout: seen.append(script) or {"ok": True, "body": BODY})
+    web_muse.quota()
+    assert "__QUIET_TAB__" not in seen[0] and "Target.createTarget" in seen[0]

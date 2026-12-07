@@ -424,6 +424,33 @@ def is_open(target):
     return _session(target)[3:] in open_sessions()
 
 
+# Background reads (quotas) never show a browser: when nothing is open they launch it headless; when a
+# headed browser is already open on the same profile (Chrome cannot open a profile twice) they work in a
+# background tab created over CDP, so the window is not raised and its active tab does not change.
+# `ctx.newPage()` would activate the new tab and bring the window forward. Falls back to newPage().
+QUIET_TAB_JS = r"""async page => {
+  const ctx = page.context();
+  try {
+    const cdp = await ctx.newCDPSession(page);
+    const { targetInfo } = await cdp.send('Target.getTargetInfo');
+    const mark = 'about:blank#aao-quiet-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    await cdp.send('Target.createTarget', { url: mark, background: true, browserContextId: targetInfo.browserContextId });
+    await cdp.detach().catch(() => {});
+    for (let i = 0; i < 50; i++) {
+      const tab = ctx.pages().find(p => p.url() === mark);
+      if (tab) return tab;
+      await page.waitForTimeout(100);
+    }
+  } catch {}
+  return await ctx.newPage();
+}"""
+
+
+def quiet_tab(script):
+    """Put the background-tab opener into a page script that calls `(__QUIET_TAB__)(page)`."""
+    return script.replace("__QUIET_TAB__", QUIET_TAB_JS)
+
+
 def open_target(target, headed=None, settings=None):
     """Open the target's browser, or reuse it when it is already open (the page is left where it is;
     every script navigates to what it needs)."""

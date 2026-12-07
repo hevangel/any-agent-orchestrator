@@ -165,7 +165,7 @@ def _generate(kind, prompt, directory, timeout_s, *, aspect_ratio=None, referenc
 # calling the action itself. The dialog text is kept as a fallback. A separate tab is used so a
 # generation running in the shared Muse browser is never disturbed.
 QUOTA_SCRIPT = r"""async page => {
-  const tab = await page.context().newPage();
+  const tab = await (__QUIET_TAB__)(page);
   try {
     await tab.goto('https://muse.ai/', { waitUntil: 'domcontentloaded' });
     const settings = tab.getByRole('button', { name: 'Settings', exact: true });
@@ -300,14 +300,15 @@ def has_profile(settings=None):
 
 def quota(timeout_s=90):
     """Read the signed-in Muse account's usage. Read-only: opens Settings, never clicks Upgrade or buys.
-    A browser this call opens (headless) is closed again; an already open one is left as it was."""
+    Never shows a window: a browser this call opens is headless and closed again; an already open
+    (possibly headed) one is left as it was and the read uses a background tab (`web.quiet_tab`)."""
     opened = not web.is_open(TARGET)
     if opened:
         ok, _, error = web.open_target(TARGET, headed=False)
         if not ok:
             return quota_account({"ok": False, "reason": error})
     try:
-        return quota_account(web.run_script(TARGET, QUOTA_SCRIPT, timeout_s))
+        return quota_account(web.run_script(TARGET, web.quiet_tab(QUOTA_SCRIPT), timeout_s))
     finally:
         if opened:
             web.close_target(TARGET)

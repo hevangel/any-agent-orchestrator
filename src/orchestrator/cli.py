@@ -407,7 +407,8 @@ def _web_quota(args):
     for w in row["windows"]:
         reset = _reset_label(w)
         counts = f"  {w['remaining']:,} of {w['limit']:,} left" if w.get("limit") else ""
-        print(f"  {'':16} {w['name']:18} {w['used_pct']:5.1f}% used  {w.get('label') or ''}{counts}  resets: {reset}")
+        used = f"{w['used_pct']:5.1f}% used" if w.get("used_pct") is not None else f"{'':5}  -   "
+        print(f"  {'':16} {w['name']:18} {used}  {w.get('label') or ''}{counts}  resets: {reset}")
     if row.get("error"):
         print(row["error"], file=sys.stderr)
     return 0 if row["status"] == "live" else 1

@@ -19,7 +19,7 @@ from orchestrator import web
 from orchestrator.web_muse import _window
 
 FLOW_SCRIPT = r"""async page => {
-  const tab = await page.context().newPage();
+  const tab = await (__QUIET_TAB__)(page);
   try {
     await tab.goto('https://flow.google.com/', { waitUntil: 'domcontentloaded' });
     // Since 2026-12-02 the menu opens from Flow's wrapper around the Google account button
@@ -48,7 +48,7 @@ FLOW_SCRIPT = r"""async page => {
 }"""
 
 GEMINI_SCRIPT = r"""async page => {
-  const tab = await page.context().newPage();
+  const tab = await (__QUIET_TAB__)(page);
   try {
     await tab.goto('https://gemini.google.com/usage', { waitUntil: 'domcontentloaded' });
     const heading = tab.getByText('Usage limits', { exact: true }).first();
@@ -226,7 +226,7 @@ def _read(target, script, to_row, timeout_s):
         if not ok:
             return to_row({"ok": False, "reason": error})
     try:
-        return to_row(web.run_script(target, script, timeout_s))
+        return to_row(web.run_script(target, web.quiet_tab(script), timeout_s))
     finally:
         if opened:
             web.close_target(target)
