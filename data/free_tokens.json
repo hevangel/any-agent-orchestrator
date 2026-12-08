@@ -1,6 +1,6 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-12-07T15:41:17Z",
+  "updated_at": "2026-12-08T15:40:14.430Z",
   "updated_by": "ChatGPT",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
@@ -106,7 +106,7 @@
       "url": "https://openrouter.ai/nvidia/nemotron-3-ultra-550b-a55b:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-07",
+      "verified_at": "2026-12-08",
       "notes": "55B active / 550B total MoE, 1M context, coding/reasoning/orchestration. Free endpoint logs inputs and outputs for security and NVIDIA model improvement; do not upload confidential information or personal data. Standard OpenRouter free request caps."
     },
     {
@@ -169,7 +169,7 @@
       "url": "https://openrouter.ai/collections/free-models",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-07",
+      "verified_at": "2026-12-08",
       "notes": "Model openrouter/free routes to an eligible zero-priced model, which may vary per call. OpenRouter :free variants require no credit purchase; default 50 requests/day and 20/min, 1,000/day after $10 purchased. No fixed token allowance. Verified OpenRouter free catalog: :free models are 20 requests/min and 50/day, rising to 1,000/day after a qualifying $10 credit purchase; failed requests count toward daily cap. Official collection reconfirmed 20 RPM, 50 requests/day without purchase or 1000/day after $10 credit purchase."
     },
     {
@@ -369,7 +369,7 @@
       "url": "https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-07",
+      "verified_at": "2026-12-08",
       "notes": "Released Oct 15; newly cataloged, not a new launch. Text/image/video input, text output, 1M context, tool calling and JSON schema. Free endpoint logs requests for security and NVIDIA product improvement: DO NOT send confidential information or personal data, including faces/voices. OpenRouter free-model request caps; no announced expiry."
     },
     {
@@ -669,7 +669,7 @@
       "url": "https://www.qiniu.com/ai/model/qiniu/conatus-free",
       "expires": "2026-12-31",
       "status": "active",
-      "verified_at": "2026-12-05",
+      "verified_at": "2026-12-08",
       "notes": "Identity verification required; no purchase stated for baseline, higher allowance purchase-gated. Free-only model rejects calls when quota exhausted; no paid fallback. OpenAI-compatible and Messages API. Card, regional eligibility, rate limits and retention unverified. Official model page now states Oct 24–Dec 31 23:59; extended from previously recorded Nov 30."
     },
     {
@@ -685,7 +685,7 @@
       "url": "https://www.kimi.com/news/kimi-for-science-program",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-07",
+      "verified_at": "2026-12-08",
       "notes": "First application deadline Dec 8; later rounds announced. Award subject to review for science/engineering researchers; not cash. No purchase stated; card, regional eligibility, credit expiry, rate limits, retention and paid fallback unverified."
     },
     {
@@ -825,7 +825,7 @@
       "url": "https://openrouter.ai/stealth/tinsel-alpha",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-05",
+      "verified_at": "2026-12-08",
       "notes": "Released Dec 4; 1,048,576 context, tool calling and JSON schema output; text, image, video, file and audio inputs, text output. Anonymous provider may retain prompts and completions but not train on them. No announced end date; card, funded-account requirement and exact rate limits unverified. Not a :free suffix route; do not assume standard free-route quotas. Disable paid fallback; verify pricing before unattended runs."
     },
     {
@@ -860,6 +860,56 @@
       "status": "active",
       "verified_at": "2026-12-07",
       "notes": "Official guide: anonymous runs are 5 seconds at 768p with audio, rolling 24-hour reset; signed-in Sandbox runs up to 15 seconds. No account or card needed for anonymous runs; signed-in card requirement unverified. Text/image-to-video. API is paid, $0.08/sec at 768p or $0.05/sec at 480p; no free API quota verified. Retention, regional eligibility and automatic paid fallback unverified. Newly catalogued, not newly launched."
+    },
+    {
+      "id": "scaledown-december-2026-unlimited",
+      "provider": "ScaleDown",
+      "offer": "December unlimited constrained model API",
+      "kind": "promo",
+      "amount": "Unlimited Free Usage for December",
+      "agent_ids": [],
+      "access": [
+        "api",
+        "web"
+      ],
+      "url": "https://scaledown.ai/pricing/",
+      "expires": "2026-12-31",
+      "status": "active",
+      "verified_at": "2026-12-08",
+      "notes": "Official pricing advertises all five models (extraction, summarization, classification, compression, tool calling), no rate limits, zero input/output pricing for December. Account signup; card and purchase requirements not explicitly verified. Provider advertises zero retention and no training; applicability to promotional accounts unverified. Normal pricing displayed; post-promotion billing behavior unverified. Specialized tasks, not general code generation."
+    },
+    {
+      "id": "inception-mercury-3-free-tokens",
+      "provider": "Inception",
+      "offer": "Mercury 3 API free token grant",
+      "kind": "one-time",
+      "amount": "100 million free tokens",
+      "agent_ids": [],
+      "access": [
+        "api"
+      ],
+      "url": "https://www.inceptionlabs.ai/blog/introducing-mercury-3",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-08",
+      "notes": "Official launch announcement advertises 100M free API tokens; models page also advertises 100M free plan but older setup copy says 10M. Actual account grant, card, purchase requirement, eligibility, expiry and rate limits unverified. OpenAI-compatible API; 1M context. Launch paid prices $0.10/M input and $0.35/M output. Training opt-out and billing limits described in earlier official update; verify settings and paid fallback before use."
+    },
+    {
+      "id": "grok-for-builders-ultra",
+      "provider": "Grok",
+      "offer": "Grok for Builders Ultra access",
+      "kind": "promo",
+      "amount": "Ultra subscription",
+      "agent_ids": [],
+      "access": [
+        "api",
+        "web"
+      ],
+      "url": "https://grok.com/builders",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-08",
+      "notes": "Application-based for developers and open-source maintainers building with Grok. Accepted members receive Ultra with shared usage pool across Grok Build, API, chat and media. API includes text, code, images, video and voice. Exact quota, duration, card, purchase requirement, regional eligibility, retention and paid fallback unverified. Not a guaranteed standalone API grant."
     }
   ]
 }
