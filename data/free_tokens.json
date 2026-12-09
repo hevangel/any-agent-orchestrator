@@ -1,6 +1,6 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-12-08T15:40:14.430Z",
+  "updated_at": "2026-12-09T15:44:24Z",
   "updated_by": "ChatGPT",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
@@ -84,9 +84,9 @@
       ],
       "url": "https://openrouter.ai/baidu/ernie-5.5-flash-preview:free",
       "expires": null,
-      "status": "active",
-      "verified_at": "2026-12-05",
-      "notes": "Tool calling and structured outputs, ~1M context; OpenRouter :free rate limits; provider-specific data retention should be checked."
+      "status": "unverified",
+      "verified_at": "2026-12-09",
+      "notes": "Official model page still advertises zero pricing but third-party tracker reports absence from models API; live serving not confirmed. Retained pending confirmation; no EU in-region routing."
     },
     {
       "id": "openrouter-nemotron-3-ultra",
@@ -106,7 +106,7 @@
       "url": "https://openrouter.ai/nvidia/nemotron-3-ultra-550b-a55b:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-08",
+      "verified_at": "2026-12-09",
       "notes": "55B active / 550B total MoE, 1M context, coding/reasoning/orchestration. Free endpoint logs inputs and outputs for security and NVIDIA model improvement; do not upload confidential information or personal data. Standard OpenRouter free request caps."
     },
     {
@@ -169,7 +169,7 @@
       "url": "https://openrouter.ai/collections/free-models",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-08",
+      "verified_at": "2026-12-09",
       "notes": "Model openrouter/free routes to an eligible zero-priced model, which may vary per call. OpenRouter :free variants require no credit purchase; default 50 requests/day and 20/min, 1,000/day after $10 purchased. No fixed token allowance. Verified OpenRouter free catalog: :free models are 20 requests/min and 50/day, rising to 1,000/day after a qualifying $10 credit purchase; failed requests count toward daily cap. Official collection reconfirmed 20 RPM, 50 requests/day without purchase or 1000/day after $10 credit purchase."
     },
     {
@@ -369,7 +369,7 @@
       "url": "https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-08",
+      "verified_at": "2026-12-09",
       "notes": "Released Oct 15; newly cataloged, not a new launch. Text/image/video input, text output, 1M context, tool calling and JSON schema. Free endpoint logs requests for security and NVIDIA product improvement: DO NOT send confidential information or personal data, including faces/voices. OpenRouter free-model request caps; no announced expiry."
     },
     {
@@ -684,9 +684,9 @@
       ],
       "url": "https://www.kimi.com/news/kimi-for-science-program",
       "expires": null,
-      "status": "active",
-      "verified_at": "2026-12-08",
-      "notes": "First application deadline Dec 8; later rounds announced. Award subject to review for science/engineering researchers; not cash. No purchase stated; card, regional eligibility, credit expiry, rate limits, retention and paid fallback unverified."
+      "status": "unverified",
+      "verified_at": "2026-12-09",
+      "notes": "First application round closed Dec 8; further rounds announced but next opening date unverified. Up to CNY 150,000 API credits subject to approval. Card, regional eligibility, credit expiry, rate limits, retention and paid fallback unverified."
     },
     {
       "id": "google-gemini-3-8-flash-free",
@@ -721,7 +721,7 @@
       "url": "https://openrouter.ai/scaledown/toolcall:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-02",
+      "verified_at": "2026-12-09",
       "notes": "Released Dec 1, 2026; 1M context. Returns one schema-conforming tool call, not prose or parallel calls; application executes tools. OpenRouter API key required; no credit purchase for standard free route, card requirement and current exact request limits unverified. No announced expiry. Provider retention unverified; avoid sensitive tool arguments and disable paid model fallback. Useful for agent tool selection; not a general coding model."
     },
     {
@@ -742,7 +742,7 @@
       "url": "https://openrouter.ai/recursive/flint-v1.1:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-03",
+      "verified_at": "2026-12-09",
       "notes": "Released Dec 2; 39.8B total/2.5B active MoE, 262144 context, tool calling and JSON without schema enforcement. No credit purchase required; 20 requests/minute, 50/day or 1000/day after qualifying $10 credit purchase. Card and retention unverified; no announced expiry. Pin free model ID and avoid paid fallback."
     },
     {
@@ -796,23 +796,6 @@
       "notes": "PAID third-party API/Playground, not a direct Midjourney API offer. Relax $0.05152/call, fast $0.06296/call; one image, up to four reference images for guidance, not editing. Card, throughput, retention and exact expiry time unverified; normal pricing resumes."
     },
     {
-      "id": "hiapi-heygen-avatar-6-turbo-launch",
-      "provider": "HiAPI",
-      "offer": "HeyGen Avatar 6 Turbo launch discount",
-      "kind": "promo",
-      "amount": "20% off",
-      "agent_ids": [],
-      "access": [
-        "api",
-        "web"
-      ],
-      "url": "https://hiapi.ai/en/promotions/heygen-avatar-6-turbo-launch-8-fold",
-      "expires": "2026-12-09",
-      "status": "active",
-      "verified_at": "2026-12-04",
-      "notes": "PAID API/Playground; three avatar video routes. Image-to-video 1080p $0.0572/sec, 2K $0.1001/sec; audio determines duration, HTTPS inputs must be accessible. Card, throughput, input retention and exact expiry time unverified; normal pricing resumes. Temporary output storage about seven days."
-    },
-    {
       "id": "openrouter-tinsel-alpha",
       "provider": "OpenRouter / Stealth",
       "offer": "Tinsel Alpha free feedback preview",
@@ -864,19 +847,19 @@
     {
       "id": "scaledown-december-2026-unlimited",
       "provider": "ScaleDown",
-      "offer": "December unlimited constrained model API",
-      "kind": "promo",
-      "amount": "Unlimited Free Usage for December",
+      "offer": "ScaleDown starter API tokens",
+      "kind": "trial",
+      "amount": "50M free tokens to start",
       "agent_ids": [],
       "access": [
         "api",
         "web"
       ],
       "url": "https://scaledown.ai/pricing/",
-      "expires": "2026-12-31",
+      "expires": null,
       "status": "active",
-      "verified_at": "2026-12-08",
-      "notes": "Official pricing advertises all five models (extraction, summarization, classification, compression, tool calling), no rate limits, zero input/output pricing for December. Account signup; card and purchase requirements not explicitly verified. Provider advertises zero retention and no training; applicability to promotional accounts unverified. Normal pricing displayed; post-promotion billing behavior unverified. Specialized tasks, not general code generation."
+      "verified_at": "2026-12-09",
+      "notes": "Current official pricing replaces previously advertised December unlimited offer: 50M starter tokens, no card required, four REST models (Compress, Summarize, Extract, Classify), 1M context. Paid rate $0.05/M tokens; expiry, throughput, retention and automatic billing unverified. Stable ID retained for changed provider offer."
     },
     {
       "id": "inception-mercury-3-free-tokens",
@@ -910,6 +893,59 @@
       "status": "active",
       "verified_at": "2026-12-08",
       "notes": "Application-based for developers and open-source maintainers building with Grok. Accepted members receive Ultra with shared usage pool across Grok Build, API, chat and media. API includes text, code, images, video and voice. Exact quota, duration, card, purchase requirement, regional eligibility, retention and paid fallback unverified. Not a guaranteed standalone API grant."
+    },
+    {
+      "id": "regolo-core-30-day-trial",
+      "provider": "Regolo.ai",
+      "offer": "Core models 30-day API trial",
+      "kind": "trial",
+      "amount": "1M tokens per day",
+      "agent_ids": [],
+      "access": [
+        "api"
+      ],
+      "url": "https://regolo.ai/pricing/",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-09",
+      "notes": "30 days from signup, no credit card or commitment. Core models; fair-use throttling, model multipliers apply. Provider advertises zero data retention. FAQ says account transitions to pay-as-you-go after trial; disable keys or set spending caps. Regional eligibility unverified."
+    },
+    {
+      "id": "bfl-flux-3-1-launch",
+      "provider": "Black Forest Labs",
+      "offer": "FLUX 3.1 Image direct API launch discount",
+      "kind": "promo",
+      "amount": "50% off",
+      "agent_ids": [],
+      "access": [
+        "api"
+      ],
+      "url": "https://bfl.ai/pricing?category=flux+3.1+image",
+      "expires": "2026-12-17",
+      "status": "active",
+      "verified_at": "2026-12-09",
+      "notes": "PAID inference, Fast 1K $0.0075/image, Quality 1K $0.015/image; generation and editing. Card, rate limits, retention and exact expiry time unverified. Normal pricing resumes."
+    },
+    {
+      "id": "openrouter-meta-muse-ember-1-1-free",
+      "provider": "OpenRouter / Meta",
+      "offer": "Muse Ember 1.1 free execution model",
+      "kind": "free-tier",
+      "amount": "$0/M input; $0/M output",
+      "agent_ids": [
+        "opencode",
+        "pi",
+        "hermes",
+        "kilo"
+      ],
+      "access": [
+        "api"
+      ],
+      "url": "https://openrouter.ai/meta/muse-ember-1.1:free",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-09",
+      "notes": "Lightweight coding subtasks and document processing, 1.05M context. Standard free-route limits apply; card, model-specific retention and expiry unverified. Pin free ID and disable paid fallback."
     }
   ]
 }
