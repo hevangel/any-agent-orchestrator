@@ -1,6 +1,6 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-12-09T15:44:24Z",
+  "updated_at": "2026-12-10T15:22:21Z",
   "updated_by": "ChatGPT",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
@@ -106,7 +106,7 @@
       "url": "https://openrouter.ai/nvidia/nemotron-3-ultra-550b-a55b:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-09",
+      "verified_at": "2026-12-10",
       "notes": "55B active / 550B total MoE, 1M context, coding/reasoning/orchestration. Free endpoint logs inputs and outputs for security and NVIDIA model improvement; do not upload confidential information or personal data. Standard OpenRouter free request caps."
     },
     {
@@ -169,7 +169,7 @@
       "url": "https://openrouter.ai/collections/free-models",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-09",
+      "verified_at": "2026-12-10",
       "notes": "Model openrouter/free routes to an eligible zero-priced model, which may vary per call. OpenRouter :free variants require no credit purchase; default 50 requests/day and 20/min, 1,000/day after $10 purchased. No fixed token allowance. Verified OpenRouter free catalog: :free models are 20 requests/min and 50/day, rising to 1,000/day after a qualifying $10 credit purchase; failed requests count toward daily cap. Official collection reconfirmed 20 RPM, 50 requests/day without purchase or 1000/day after $10 credit purchase."
     },
     {
@@ -327,7 +327,7 @@
       "url": "https://openrouter.ai/perplexity/pplx-decider-v1.3:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-07",
+      "verified_at": "2026-12-10",
       "notes": "Released Nov 12; no purchase needed for :free endpoint. 262K context, text/image state, probabilistic choice/score/classification and extraction; NOT a text-generation chat model. OpenRouter free account request limits apply (typically 50/day and 20/min; account/provider variations possible). No published expiry; data retention terms unverified."
     },
     {
@@ -369,7 +369,7 @@
       "url": "https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-09",
+      "verified_at": "2026-12-10",
       "notes": "Released Oct 15; newly cataloged, not a new launch. Text/image/video input, text output, 1M context, tool calling and JSON schema. Free endpoint logs requests for security and NVIDIA product improvement: DO NOT send confidential information or personal data, including faces/voices. OpenRouter free-model request caps; no announced expiry."
     },
     {
@@ -409,7 +409,7 @@
       "url": "https://openrouter.ai/nvidia/nemotron-3.5-embed-8b:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-11-21",
+      "verified_at": "2026-12-10",
       "notes": "Released Oct 21, not new this week. Text and document images in; 4096-dimensional embeddings out; 32,768-token maximum input, for RAG/search over code, PDFs and schematics; NOT a generative/chat model. No credit purchase for :free endpoint, OpenRouter rate limits. NVIDIA explicitly logs inputs for security and model/service improvement; do not upload confidential RTL, personal data, faces or voices. Card requirement unverified; no published expiry. Provider availability over last 3 days may fluctuate."
     },
     {
@@ -430,7 +430,7 @@
       "url": "https://openrouter.ai/nvidia/nemotron-3.5-lightning:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-11-25",
+      "verified_at": "2026-12-10",
       "notes": "30B total/3B active MoE, 1M context, tool-using fast agentic workloads. Released Aug 11, not new this week. OpenRouter free variant: 50 requests/day and 20/minute without purchased credits; higher daily cap after qualifying top-up. No card purchase needed for :free, but card-on-file requirement unverified. NVIDIA logs free endpoint data for security and product improvement: do not send proprietary code, RTL or personal data."
     },
     {
@@ -451,7 +451,7 @@
       "url": "https://openrouter.ai/google/gemma-4-26b-a4b-it:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-02",
+      "verified_at": "2026-12-10",
       "notes": "25.2B total/3.8B active MoE; 262K context; text/image/video inputs, text outputs, function calling, reasoning and structured output. Apache 2.0. Released Apr 3, not new this week. :free route requires OpenRouter key, no purchased credits; 50 requests/day and 20/minute baseline; no published expiry. Provider-specific data retention and card-on-file requirements unverified."
     },
     {
@@ -472,7 +472,7 @@
       "url": "https://openrouter.ai/google/gemma-4-31b-it:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-02",
+      "verified_at": "2026-12-10",
       "notes": "30.7B dense model; 262K context, text/image/video inputs and text output; tool calling and JSON mode without schema enforcement. Apache 2.0. Released Apr 2, not new this week. :free route requires OpenRouter API key, no purchased credits; 50 requests/day and 20/minute baseline; no published expiry. Data retention/card requirements unverified."
     },
     {
@@ -514,7 +514,7 @@
       "url": "https://openrouter.ai/nvidia/nemotron-3.5-rerank-8b:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-11-22",
+      "verified_at": "2026-12-10",
       "notes": "Specialized relevance reranker, NOT chat/text generation. Accepts text and image input, returns ranked documents; 32,768-token context. Released Oct 21, not new this week. Requires OpenRouter API key, no credit purchase for :free; standard free request caps apply, exact provider throughput/card requirements unverified. NVIDIA logs requests for security and improvement; do not send proprietary documents."
     },
     {
@@ -574,7 +574,7 @@
       "url": "https://openrouter.ai/nvidia/nemotron-3.5-embed-1b:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-11-23",
+      "verified_at": "2026-12-10",
       "notes": "32,768 input tokens, 2048-dimensional vectors, text/image inputs for multilingual document and code retrieval. OpenRouter account/API key; no credit purchase for :free variant. Standard :free 20 requests/min, 50/day (1,000/day after qualifying purchase), provider limits may apply. NVIDIA logs requests for security and product improvement; do not submit confidential RTL/code or personal images. Card requirement unverified."
     },
     {
@@ -721,7 +721,7 @@
       "url": "https://openrouter.ai/scaledown/toolcall:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-09",
+      "verified_at": "2026-12-10",
       "notes": "Released Dec 1, 2026; 1M context. Returns one schema-conforming tool call, not prose or parallel calls; application executes tools. OpenRouter API key required; no credit purchase for standard free route, card requirement and current exact request limits unverified. No announced expiry. Provider retention unverified; avoid sensitive tool arguments and disable paid model fallback. Useful for agent tool selection; not a general coding model."
     },
     {
@@ -742,7 +742,7 @@
       "url": "https://openrouter.ai/recursive/flint-v1.1:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-09",
+      "verified_at": "2026-12-10",
       "notes": "Released Dec 2; 39.8B total/2.5B active MoE, 262144 context, tool calling and JSON without schema enforcement. No credit purchase required; 20 requests/minute, 50/day or 1000/day after qualifying $10 credit purchase. Card and retention unverified; no announced expiry. Pin free model ID and avoid paid fallback."
     },
     {
@@ -762,40 +762,6 @@
       "notes": "Separate from LumaLabs Dream Machine. Eligible new email-verified accounts, no card or subscription; prior orders/free benefits and some email providers excluded. Fast 5s without audio 300 credits, with audio 705, Max without audio 555. One-time, no renewal; expiry, throughput, retention, paid fallback and API/MCP credit eligibility unverified."
     },
     {
-      "id": "hiapi-hunyuan-image-3-0-launch",
-      "provider": "HiAPI",
-      "offer": "Hunyuan Image 3.0 launch discount",
-      "kind": "promo",
-      "amount": "20% off",
-      "agent_ids": [],
-      "access": [
-        "api",
-        "web"
-      ],
-      "url": "https://hiapi.ai/en/promotions/hunyuan-image-3-0-launch-8-fold",
-      "expires": "2026-12-10",
-      "status": "active",
-      "verified_at": "2026-12-04",
-      "notes": "PAID inference; automatic 20% off API and Playground for all users Dec 3 09:00 to Dec 10 09:00 Beijing time; no coupon, no stacking. Standard text-to-image $0.1498/image (1–4 images/request), editing $0.1349/image (1–3 references). Card, throughput and retention unverified; normal pricing resumes."
-    },
-    {
-      "id": "hiapi-midjourney-niji-8-launch",
-      "provider": "HiAPI",
-      "offer": "Midjourney Niji 8 launch discount",
-      "kind": "promo",
-      "amount": "20% off",
-      "agent_ids": [],
-      "access": [
-        "api",
-        "web"
-      ],
-      "url": "https://hiapi.ai/en/models/midjourney-niji",
-      "expires": "2026-12-10",
-      "status": "active",
-      "verified_at": "2026-12-04",
-      "notes": "PAID third-party API/Playground, not a direct Midjourney API offer. Relax $0.05152/call, fast $0.06296/call; one image, up to four reference images for guidance, not editing. Card, throughput, retention and exact expiry time unverified; normal pricing resumes."
-    },
-    {
       "id": "openrouter-tinsel-alpha",
       "provider": "OpenRouter / Stealth",
       "offer": "Tinsel Alpha free feedback preview",
@@ -807,9 +773,9 @@
       ],
       "url": "https://openrouter.ai/stealth/tinsel-alpha",
       "expires": null,
-      "status": "active",
-      "verified_at": "2026-12-08",
-      "notes": "Released Dec 4; 1,048,576 context, tool calling and JSON schema output; text, image, video, file and audio inputs, text output. Anonymous provider may retain prompts and completions but not train on them. No announced end date; card, funded-account requirement and exact rate limits unverified. Not a :free suffix route; do not assume standard free-route quotas. Disable paid fallback; verify pricing before unattended runs."
+      "status": "unverified",
+      "verified_at": "2026-12-10",
+      "notes": "Released Dec 4; 1,048,576 context, tool calling and JSON schema output; text, image, video, file and audio inputs, text output. Anonymous provider may retain prompts and completions but not train on them. No announced end date; card, funded-account requirement and exact rate limits unverified. Not a :free suffix route; do not assume standard free-route quotas. Disable paid fallback; verify pricing before unattended runs. Vercel Dec 8 identifies Tinsel Alpha as the prior stealth name of Muse Ember 1.1; old OpenRouter page still exists, live route not confirmed. Prefer named model. https://vercel.com/changelog/muse-ember-1-1-now-available-on-ai-gateway-for-free"
     },
     {
       "id": "hiapi-flux-3-1-launch",
@@ -825,7 +791,7 @@
       "url": "https://hiapi.ai/en/models/flux-3.1-text-to-image",
       "expires": "2026-12-12",
       "status": "active",
-      "verified_at": "2026-12-05",
+      "verified_at": "2026-12-10",
       "notes": "PAID inference; released Dec 5. Quality text-to-image promotional prices $0.03432/1K, $0.06864/2K, $0.320/4K per image. Quality/Fast generation and editing pipelines listed; editing supports up to 10 HTTPS references. Card, throughput, retention and exact expiry time unverified. Normal pricing resumes."
     },
     {
@@ -942,10 +908,115 @@
         "api"
       ],
       "url": "https://openrouter.ai/meta/muse-ember-1.1:free",
-      "expires": null,
+      "expires": "2026-12-15",
       "status": "active",
-      "verified_at": "2026-12-09",
-      "notes": "Lightweight coding subtasks and document processing, 1.05M context. Standard free-route limits apply; card, model-specific retention and expiry unverified. Pin free ID and disable paid fallback."
+      "verified_at": "2026-12-10",
+      "notes": "Lightweight coding subtasks and document processing, 1.05M context. Standard free-route limits apply; card, model-specific retention and expiry unverified. Pin free ID and disable paid fallback. Meta official launch terms confirm free through Dec 15 23:59 PST including OpenRouter; direct Meta rates thereafter $0.07/M input, $0.35/M output, $0.002/M cached input. Recheck route before expiry. Source: https://dev.meta.ai/resources/blog/build-with-muse-ember-1-1"
+    },
+    {
+      "id": "asari-ultrafast-100-credit",
+      "provider": "Asari AI",
+      "offer": "Ultrafast inference promotional credits",
+      "kind": "promo",
+      "amount": "$100 in free ultrafast inference credits",
+      "agent_ids": [],
+      "access": [
+        "api"
+      ],
+      "url": "https://asari.ai/",
+      "expires": "2026-12-31",
+      "status": "active",
+      "verified_at": "2026-12-10",
+      "notes": "Limited spots through Dec 31; actual remaining slots, card, purchase requirement, grant expiry, rate limits, retention and paid fallback unverified. DeepSeek V4.1 Flash advertised $0.35/M input, $0.007/M cached input, $1.40/M output; 500+ tokens/s per user is provider-reported performance, not quota."
+    },
+    {
+      "id": "hiapi-nano-banana-3-launch",
+      "provider": "HiAPI",
+      "offer": "Nano Banana 3 discount",
+      "kind": "promo",
+      "amount": "30% off",
+      "agent_ids": [],
+      "access": [
+        "api",
+        "web"
+      ],
+      "url": "https://hiapi.ai/en/promotions/nano-banana-3-launch-7-fold",
+      "expires": "2026-12-15",
+      "status": "active",
+      "verified_at": "2026-12-10",
+      "notes": "PAID inference; ends Dec 15 21:00 Beijing time. Card, throughput, retention unverified; normal billing after promotion."
+    },
+    {
+      "id": "hiapi-happywan-launch",
+      "provider": "HiAPI",
+      "offer": "HappyWan video launch discount",
+      "kind": "promo",
+      "amount": "30% off",
+      "agent_ids": [],
+      "access": [
+        "api",
+        "web"
+      ],
+      "url": "https://hiapi.ai/en/promotions/happywan-launch-7-fold",
+      "expires": "2026-12-15",
+      "status": "active",
+      "verified_at": "2026-12-10",
+      "notes": "PAID inference; all users automatic API and Playground discount across five routes: text/image/reference-to-video, editing and continuation; up to 45 seconds and 1080p with audio. Ends Dec 15 21:00 Beijing time; normal billing resumes. Card, throughput, retention unverified."
+    },
+    {
+      "id": "hiapi-ltx-2-5-launch",
+      "provider": "HiAPI",
+      "offer": "LTX 2.5 launch discount",
+      "kind": "promo",
+      "amount": "20% off",
+      "agent_ids": [],
+      "access": [
+        "api",
+        "web"
+      ],
+      "url": "https://hiapi.ai/en/promotions/ltx-2-5-launch-8-fold",
+      "expires": "2026-12-17",
+      "status": "active",
+      "verified_at": "2026-12-10",
+      "notes": "PAID video inference; ends Dec 17 23:59 Beijing time. Card, throughput, retention and exact route limits unverified; normal billing resumes."
+    },
+    {
+      "id": "hiapi-magi-2-launch",
+      "provider": "HiAPI",
+      "offer": "MAGI 2 renewed video promotion",
+      "kind": "promo",
+      "amount": "20% off",
+      "agent_ids": [],
+      "access": [
+        "api",
+        "web"
+      ],
+      "url": "https://hiapi.ai/en/promotions/magi-2-launch-8-fold",
+      "expires": "2026-12-15",
+      "status": "active",
+      "verified_at": "2026-12-10",
+      "notes": "PAID inference; provider promotion index now lists active through Dec 15, following prior ended promotion. Automatic discount on text/image/reference-to-video API and Playground. Card, throughput, retention and exact expiry time unverified. Standard billing after promotion."
+    },
+    {
+      "id": "hiapi-gemini-3-8-flash-discount",
+      "provider": "HiAPI",
+      "offer": "Gemini 3.8 Flash discount",
+      "kind": "promo",
+      "amount": "50% off",
+      "agent_ids": [
+        "opencode",
+        "pi",
+        "hermes"
+      ],
+      "access": [
+        "api",
+        "web"
+      ],
+      "url": "https://hiapi.ai/en/promotions",
+      "expires": "2026-12-31",
+      "status": "active",
+      "verified_at": "2026-12-10",
+      "notes": "PAID relay inference, distinct from Google's direct free tier; automatic API and Playground discount for all users. Card, throughput, retention and exact expiry time unverified; normal billing after promotion."
     }
   ]
 }
