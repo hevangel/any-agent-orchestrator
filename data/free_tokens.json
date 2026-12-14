@@ -1,6 +1,6 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-12-13T15:18:05Z",
+  "updated_at": "2026-12-14T15:14:00Z",
   "updated_by": "ChatGPT",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
@@ -106,7 +106,7 @@
       "url": "https://openrouter.ai/nvidia/nemotron-3-ultra-550b-a55b:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-11",
+      "verified_at": "2026-12-14",
       "notes": "55B active / 550B total MoE, 1M context, coding/reasoning/orchestration. Free endpoint logs inputs and outputs for security and NVIDIA model improvement; do not upload confidential information or personal data. Standard OpenRouter free request caps."
     },
     {
@@ -169,7 +169,7 @@
       "url": "https://openrouter.ai/collections/free-models",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-11",
+      "verified_at": "2026-12-14",
       "notes": "Model openrouter/free routes to an eligible zero-priced model, which may vary per call. OpenRouter :free variants require no credit purchase; default 50 requests/day and 20/min, 1,000/day after $10 purchased. No fixed token allowance. Verified OpenRouter free catalog: :free models are 20 requests/min and 50/day, rising to 1,000/day after a qualifying $10 credit purchase; failed requests count toward daily cap. Official collection reconfirmed 20 RPM, 50 requests/day without purchase or 1000/day after $10 credit purchase."
     },
     {
@@ -265,7 +265,7 @@
       "url": "https://hiapi.ai/en/promotions/signup-bonus-200",
       "expires": "2035-01-01",
       "status": "active",
-      "verified_at": "2026-12-13",
+      "verified_at": "2026-12-14",
       "notes": "New accounts get 200 credits for API and Playground, worth $0.10 at provider's 2,000 credits/$1 conversion. No purchase advertised for signup; payment-card and actual eligibility untested. Upcoming Nov 24-30 DeepSeek V4.1 Flash 10M tokens/day requires at least one successful account top-up (any amount) according to HiAPI's official Nov 10 checklist; NOT a no-purchase grant. Top-up bonus 5-10% and media spend-back 5-20% are purchase-gated. Trial credits alone may be insufficient for video generation."
     },
     {
@@ -369,7 +369,7 @@
       "url": "https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-11",
+      "verified_at": "2026-12-14",
       "notes": "Released Oct 15; newly cataloged, not a new launch. Text/image/video input, text output, 1M context, tool calling and JSON schema. Free endpoint logs requests for security and NVIDIA product improvement: DO NOT send confidential information or personal data, including faces/voices. OpenRouter free-model request caps; no announced expiry."
     },
     {
@@ -430,7 +430,7 @@
       "url": "https://openrouter.ai/nvidia/nemotron-3.5-lightning:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-11",
+      "verified_at": "2026-12-14",
       "notes": "30B total/3B active MoE, 1M context, tool-using fast agentic workloads. Released Aug 11, not new this week. OpenRouter free variant: 50 requests/day and 20/minute without purchased credits; higher daily cap after qualifying top-up. No card purchase needed for :free, but card-on-file requirement unverified. NVIDIA logs free endpoint data for security and product improvement: do not send proprietary code, RTL or personal data."
     },
     {
@@ -721,7 +721,7 @@
       "url": "https://openrouter.ai/scaledown/toolcall:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-11",
+      "verified_at": "2026-12-14",
       "notes": "Released Dec 1, 2026; 1M context. Returns one schema-conforming tool call, not prose or parallel calls; application executes tools. OpenRouter API key required; no credit purchase for standard free route, card requirement and current exact request limits unverified. No announced expiry. Provider retention unverified; avoid sensitive tool arguments and disable paid model fallback. Useful for agent tool selection; not a general coding model."
     },
     {
@@ -742,7 +742,7 @@
       "url": "https://openrouter.ai/recursive/flint-v1.1:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-11",
+      "verified_at": "2026-12-14",
       "notes": "Released Dec 2; 39.8B total/2.5B active MoE, 262144 context, tool calling and JSON without schema enforcement. No credit purchase required; 20 requests/minute, 50/day or 1000/day after qualifying $10 credit purchase. Card and retention unverified; no announced expiry. Pin free model ID and avoid paid fallback."
     },
     {
@@ -893,7 +893,7 @@
       "url": "https://openrouter.ai/meta/muse-ember-1.1:free",
       "expires": "2026-12-15",
       "status": "active",
-      "verified_at": "2026-12-11",
+      "verified_at": "2026-12-14",
       "notes": "Lightweight coding subtasks and document processing, 1.05M context. Standard free-route limits apply; card, model-specific retention and expiry unverified. Pin free ID and disable paid fallback. Meta official launch terms confirm free through Dec 15 23:59 PST including OpenRouter; direct Meta rates thereafter $0.07/M input, $0.35/M output, $0.002/M cached input. Recheck route before expiry. Source: https://dev.meta.ai/resources/blog/build-with-muse-ember-1-1"
     },
     {
@@ -926,7 +926,7 @@
       "url": "https://hiapi.ai/en/promotions/nano-banana-3-launch-7-fold",
       "expires": "2026-12-15",
       "status": "active",
-      "verified_at": "2026-12-13",
+      "verified_at": "2026-12-14",
       "notes": "PAID inference; ends Dec 15 21:00 Beijing time. Card, throughput, retention unverified; normal billing after promotion."
     },
     {
@@ -943,7 +943,7 @@
       "url": "https://hiapi.ai/en/promotions/happywan-launch-7-fold",
       "expires": "2026-12-15",
       "status": "active",
-      "verified_at": "2026-12-13",
+      "verified_at": "2026-12-14",
       "notes": "PAID inference; all users automatic API and Playground discount across five routes: text/image/reference-to-video, editing and continuation; up to 45 seconds and 1080p with audio. Ends Dec 15 21:00 Beijing time; normal billing resumes. Card, throughput, retention unverified."
     },
     {
@@ -960,7 +960,7 @@
       "url": "https://hiapi.ai/en/promotions/ltx-2-5-launch-8-fold",
       "expires": "2026-12-17",
       "status": "active",
-      "verified_at": "2026-12-13",
+      "verified_at": "2026-12-14",
       "notes": "PAID video inference; ends Dec 17 23:59 Beijing time. Card, throughput, retention and exact route limits unverified; normal billing resumes."
     },
     {
@@ -977,7 +977,7 @@
       "url": "https://hiapi.ai/en/promotions/magi-2-launch-8-fold",
       "expires": "2026-12-15",
       "status": "active",
-      "verified_at": "2026-12-13",
+      "verified_at": "2026-12-14",
       "notes": "PAID inference; provider promotion index now lists active through Dec 15, following prior ended promotion. Automatic discount on text/image/reference-to-video API and Playground. Card, throughput, retention and exact expiry time unverified. Standard billing after promotion."
     },
     {
@@ -998,28 +998,8 @@
       "url": "https://hiapi.ai/en/promotions",
       "expires": "2026-12-31",
       "status": "active",
-      "verified_at": "2026-12-13",
+      "verified_at": "2026-12-14",
       "notes": "PAID relay inference, distinct from Google's direct free tier; automatic API and Playground discount for all users. Card, throughput, retention and exact expiry time unverified; normal billing after promotion."
-    },
-    {
-      "id": "subq-savant-1-4-free",
-      "provider": "Subquadratic",
-      "offer": "Savant 1.4 public preview free inference",
-      "kind": "promo",
-      "amount": "Free until December 13",
-      "agent_ids": [
-        "opencode",
-        "pi",
-        "hermes"
-      ],
-      "access": [
-        "api"
-      ],
-      "url": "https://subq.ai/",
-      "expires": "2026-12-13",
-      "status": "active",
-      "verified_at": "2026-12-13",
-      "notes": "Direct API public preview for any organization with API key; model subq-savant-1.4, base https://api.subq.ai/v1. 4M context. Vercel also lists free pricing. Card, purchase, throughput, retention and exact cutoff time unverified. Regular prices $0.10/M input, $0.50/M output, $0.01/M cached input; disable paid fallback. Official release notes https://docs.subq.ai/using-the-api/release-notes/."
     },
     {
       "id": "google-cloud-gemini-express-trial",
@@ -1052,7 +1032,7 @@
       "url": "https://hiapi.ai/en/promotions/flux-3-1-video-launch-8-fold",
       "expires": "2026-12-18",
       "status": "active",
-      "verified_at": "2026-12-13",
+      "verified_at": "2026-12-14",
       "notes": "PAID inference; Dec 11–18 across six Standard/Fast text/image/reference-to-video routes. 720p–2160p, 5–20 seconds or automatic duration. Per-second resolution-dependent pricing. Card, throughput, retention and exact cutoff unverified; regular pricing resumes."
     },
     {
@@ -1119,6 +1099,27 @@
       "status": "active",
       "verified_at": "2026-12-13",
       "notes": "384K context, text and image input, text output; specialized Decisions endpoint. No announced expiry; card, purchase, throughput, retention and paid fallback unverified."
+    },
+    {
+      "id": "openrouter-zai-glm-5-3-free",
+      "provider": "OpenRouter / Z.ai",
+      "offer": "GLM 5.3 free reasoning API",
+      "kind": "free-tier",
+      "amount": "$0/M input; $0/M output",
+      "agent_ids": [
+        "opencode",
+        "pi",
+        "hermes",
+        "kilo"
+      ],
+      "access": [
+        "api"
+      ],
+      "url": "https://openrouter.ai/z-ai/glm-5.3:free",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-14",
+      "notes": "Newly catalogued existing route, model released Aug 18. Decart serves route; 1,048,576 context, tool calling and structured outputs, reasoning always enabled. No purchase required for standard free account: 50 requests/day, 20/min; 1000/day after qualifying $10 credit purchase. Card and provider retention unverified; no announced expiry. Pin free ID and disable paid fallback. Limits: https://openrouter.ai/blog/tutorials/how-to-get-the-lowest-cost-llm-inference-on-openrouter/."
     }
   ]
 }
