@@ -1,7 +1,7 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-12-15T15:44:54Z",
-  "updated_by": "ChatGPT",
+  "updated_at": "2026-12-16T15:36:19Z",
+  "updated_by": "daily-ai-token-deals",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
     {
@@ -265,7 +265,7 @@
       "url": "https://hiapi.ai/en/promotions/signup-bonus-200",
       "expires": "2035-01-01",
       "status": "active",
-      "verified_at": "2026-12-15",
+      "verified_at": "2026-12-16",
       "notes": "New accounts get 200 credits for API and Playground, worth $0.10 at provider's 2,000 credits/$1 conversion. No purchase advertised for signup; payment-card and actual eligibility untested. Upcoming Nov 24-30 DeepSeek V4.1 Flash 10M tokens/day requires at least one successful account top-up (any amount) according to HiAPI's official Nov 10 checklist; NOT a no-purchase grant. Top-up bonus 5-10% and media spend-back 5-20% are purchase-gated. Trial credits alone may be insufficient for video generation."
     },
     {
@@ -892,9 +892,9 @@
       ],
       "url": "https://openrouter.ai/meta/muse-ember-1.1:free",
       "expires": "2026-12-15",
-      "status": "active",
-      "verified_at": "2026-12-15",
-      "notes": "Lightweight coding subtasks and document processing, 1.05M context. Standard free-route limits apply; card, model-specific retention and expiry unverified. Pin free ID and disable paid fallback. Meta official launch terms confirm free through Dec 15 23:59 PST including OpenRouter; direct Meta rates thereafter $0.07/M input, $0.35/M output, $0.002/M cached input. Recheck route before expiry. Source: https://dev.meta.ai/resources/blog/build-with-muse-ember-1-1"
+      "status": "unverified",
+      "verified_at": "2026-12-16",
+      "notes": "Lightweight coding subtasks and document processing, 1.05M context. Standard free-route limits apply; card, model-specific retention and expiry unverified. Pin free ID and disable paid fallback. Meta official launch terms confirm free through Dec 15 23:59 PST including OpenRouter; direct Meta rates thereafter $0.07/M input, $0.35/M output, $0.002/M cached input. Recheck route before expiry. Source: https://dev.meta.ai/resources/blog/build-with-muse-ember-1-1 Dec 16: announced promotion ended Dec 16 07:59 UTC; Vercel confirms standard billing, but OpenRouter model page still advertises zero pricing. Actual route availability unverified; do not use without checking live pricing. https://vercel.com/changelog/muse-ember-1-1-now-available-on-ai-gateway-for-free"
     },
     {
       "id": "asari-ultrafast-100-credit",
@@ -926,7 +926,7 @@
       "url": "https://hiapi.ai/en/promotions/ltx-2-5-launch-8-fold",
       "expires": "2026-12-17",
       "status": "active",
-      "verified_at": "2026-12-15",
+      "verified_at": "2026-12-16",
       "notes": "PAID video inference; ends Dec 17 23:59 Beijing time. Card, throughput, retention and exact route limits unverified; normal billing resumes."
     },
     {
@@ -947,7 +947,7 @@
       "url": "https://hiapi.ai/en/promotions",
       "expires": "2026-12-31",
       "status": "active",
-      "verified_at": "2026-12-15",
+      "verified_at": "2026-12-16",
       "notes": "PAID relay inference, distinct from Google's direct free tier; automatic API and Playground discount for all users. Card, throughput, retention and exact expiry time unverified; normal billing after promotion."
     },
     {
@@ -981,7 +981,7 @@
       "url": "https://hiapi.ai/en/promotions/flux-3-1-video-launch-8-fold",
       "expires": "2026-12-18",
       "status": "active",
-      "verified_at": "2026-12-15",
+      "verified_at": "2026-12-16",
       "notes": "PAID inference; Dec 11–18 across six Standard/Fast text/image/reference-to-video routes. 720p–2160p, 5–20 seconds or automatic duration. Per-second resolution-dependent pricing. Card, throughput, retention and exact cutoff unverified; regular pricing resumes."
     },
     {
@@ -1046,7 +1046,7 @@
       "url": "https://docs.subq.ai/using-the-api/models/",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-13",
+      "verified_at": "2026-12-16",
       "notes": "384K context, text and image input, text output; specialized Decisions endpoint. No announced expiry; card, purchase, throughput, retention and paid fallback unverified."
     },
     {
@@ -1084,7 +1084,7 @@
       "url": "https://hiapi.ai/en/promotions/christmas",
       "expires": "2026-12-29",
       "status": "active",
-      "verified_at": "2026-12-15",
+      "verified_at": "2026-12-16",
       "notes": "Purchase required; single top-up minimum $50. Dec 15 08:00 UTC through Dec 29 07:59 UTC. Automatic bonus for all models; does not stack with other top-up rewards, highest eligible reward applies. Card, credit expiry, throughput and retention unverified. Paid balance consumed by inference."
     },
     {
@@ -1101,8 +1101,48 @@
       "url": "https://hiapi.ai/en/promotions",
       "expires": "2026-12-22",
       "status": "active",
-      "verified_at": "2026-12-15",
+      "verified_at": "2026-12-16",
       "notes": "PAID inference discount for text-to-video and image-to-video, listed live by provider. Card, throughput, retention and exact cutoff unverified; regular pricing resumes."
+    },
+    {
+      "id": "vaaya-free-llm-api",
+      "provider": "Vaaya",
+      "offer": "Recurring free LLM API",
+      "kind": "free-tier",
+      "amount": "200,000 tokens a day",
+      "agent_ids": [
+        "opencode",
+        "pi",
+        "hermes"
+      ],
+      "access": [
+        "api"
+      ],
+      "url": "https://vaaya.ai/free-llm-api",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-16",
+      "notes": "No card or purchase; GitHub account at least 90 days old, one free key per GitHub account, 30 requests/minute. GPT-OSS 120B/20B, DeepSeek V4 Flash, Gemma 4 26B. Provider says no prompt training or upstream retention; Vaaya retains request fingerprint and token count. No fixed expiry; terms may change. Paid models require separate activation; pin free routes and avoid credit line."
+    },
+    {
+      "id": "subq-savant-1-4-free",
+      "provider": "Subquadratic",
+      "offer": "Savant 1.4 holiday free API",
+      "kind": "promo",
+      "amount": "Free for a limited time",
+      "agent_ids": [
+        "opencode",
+        "pi",
+        "hermes"
+      ],
+      "access": [
+        "api"
+      ],
+      "url": "https://subq.ai/",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-16",
+      "notes": "Holiday promotion replaces expired Dec 13 window. 4M context; no new end date or token quota announced. API key required; card, purchase, throughput, retention and paid fallback unverified. Regular rates $0.10/M input, $0.50/M output, $0.01/M cached input."
     }
   ]
 }
