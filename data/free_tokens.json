@@ -1,7 +1,7 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-12-16T15:36:19Z",
-  "updated_by": "daily-ai-token-deals",
+  "updated_at": "2026-12-17T15:04:00Z",
+  "updated_by": "ChatGPT",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
     {
@@ -265,7 +265,7 @@
       "url": "https://hiapi.ai/en/promotions/signup-bonus-200",
       "expires": "2035-01-01",
       "status": "active",
-      "verified_at": "2026-12-16",
+      "verified_at": "2026-12-17",
       "notes": "New accounts get 200 credits for API and Playground, worth $0.10 at provider's 2,000 credits/$1 conversion. No purchase advertised for signup; payment-card and actual eligibility untested. Upcoming Nov 24-30 DeepSeek V4.1 Flash 10M tokens/day requires at least one successful account top-up (any amount) according to HiAPI's official Nov 10 checklist; NOT a no-purchase grant. Top-up bonus 5-10% and media spend-back 5-20% are purchase-gated. Trial credits alone may be insufficient for video generation."
     },
     {
@@ -862,18 +862,18 @@
     {
       "id": "bfl-flux-3-1-launch",
       "provider": "Black Forest Labs",
-      "offer": "FLUX 3.1 Image direct API launch discount",
+      "offer": "FLUX 3.1 Image direct API holiday discount",
       "kind": "promo",
-      "amount": "50% off",
+      "amount": "25% off",
       "agent_ids": [],
       "access": [
         "api"
       ],
       "url": "https://bfl.ai/pricing?category=flux+3.1+image",
-      "expires": "2026-12-17",
+      "expires": "2026-12-31",
       "status": "active",
-      "verified_at": "2026-12-09",
-      "notes": "PAID inference, Fast 1K $0.0075/image, Quality 1K $0.015/image; generation and editing. Card, rate limits, retention and exact expiry time unverified. Normal pricing resumes."
+      "verified_at": "2026-12-17",
+      "notes": "PAID inference; Fast 1K $0.01125/image, Quality 1K $0.0225/image; generation and editing. Card, throughput, retention and exact cutoff unverified. Replaces earlier 50% promotion."
     },
     {
       "id": "openrouter-meta-muse-ember-1-1-free",
@@ -909,8 +909,8 @@
       "url": "https://asari.ai/",
       "expires": "2026-12-31",
       "status": "unverified",
-      "verified_at": "2026-12-13",
-      "notes": "Official homepage now links to an application for unspecified free credits; historical $100 amount and deadline no longer confirmed. Third-party report of $20 not independently verified. Card, purchase, grant expiry, rate limits, retention and paid fallback unverified."
+      "verified_at": "2026-12-17",
+      "notes": "Official homepage links to unspecified credit application; form inaccessible on Dec 17. Third-party trackers report initial credits exhausted, not independently confirmed. Historical amount and deadline unverified; card, limits, retention and fallback unknown."
     },
     {
       "id": "hiapi-ltx-2-5-launch",
@@ -926,7 +926,7 @@
       "url": "https://hiapi.ai/en/promotions/ltx-2-5-launch-8-fold",
       "expires": "2026-12-17",
       "status": "active",
-      "verified_at": "2026-12-16",
+      "verified_at": "2026-12-17",
       "notes": "PAID video inference; ends Dec 17 23:59 Beijing time. Card, throughput, retention and exact route limits unverified; normal billing resumes."
     },
     {
@@ -947,7 +947,7 @@
       "url": "https://hiapi.ai/en/promotions",
       "expires": "2026-12-31",
       "status": "active",
-      "verified_at": "2026-12-16",
+      "verified_at": "2026-12-17",
       "notes": "PAID relay inference, distinct from Google's direct free tier; automatic API and Playground discount for all users. Card, throughput, retention and exact expiry time unverified; normal billing after promotion."
     },
     {
@@ -981,7 +981,7 @@
       "url": "https://hiapi.ai/en/promotions/flux-3-1-video-launch-8-fold",
       "expires": "2026-12-18",
       "status": "active",
-      "verified_at": "2026-12-16",
+      "verified_at": "2026-12-17",
       "notes": "PAID inference; Dec 11–18 across six Standard/Fast text/image/reference-to-video routes. 720p–2160p, 5–20 seconds or automatic duration. Per-second resolution-dependent pricing. Card, throughput, retention and exact cutoff unverified; regular pricing resumes."
     },
     {
@@ -1084,7 +1084,7 @@
       "url": "https://hiapi.ai/en/promotions/christmas",
       "expires": "2026-12-29",
       "status": "active",
-      "verified_at": "2026-12-16",
+      "verified_at": "2026-12-17",
       "notes": "Purchase required; single top-up minimum $50. Dec 15 08:00 UTC through Dec 29 07:59 UTC. Automatic bonus for all models; does not stack with other top-up rewards, highest eligible reward applies. Card, credit expiry, throughput and retention unverified. Paid balance consumed by inference."
     },
     {
@@ -1101,7 +1101,7 @@
       "url": "https://hiapi.ai/en/promotions",
       "expires": "2026-12-22",
       "status": "active",
-      "verified_at": "2026-12-16",
+      "verified_at": "2026-12-17",
       "notes": "PAID inference discount for text-to-video and image-to-video, listed live by provider. Card, throughput, retention and exact cutoff unverified; regular pricing resumes."
     },
     {
@@ -1143,6 +1143,58 @@
       "status": "active",
       "verified_at": "2026-12-16",
       "notes": "Holiday promotion replaces expired Dec 13 window. 4M context; no new end date or token quota announced. API key required; card, purchase, throughput, retention and paid fallback unverified. Regular rates $0.10/M input, $0.50/M output, $0.01/M cached input."
+    },
+    {
+      "id": "grexlabs-keyless-free",
+      "provider": "GrexLabs",
+      "offer": "Keyless free chat and image API",
+      "kind": "free-tier",
+      "amount": "$0; 100 requests/day per IP",
+      "agent_ids": [
+        "opencode",
+        "pi",
+        "hermes"
+      ],
+      "access": [
+        "api"
+      ],
+      "url": "https://grexlabs.in/faq",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-17",
+      "notes": "No signup, card or purchase. FAQ says 60 RPM, 20 per 10 seconds, 100/day per IP; marketing says unlimited, use stricter limit. Free image endpoint shares limits. auto:free and :free models; paid models require key. Provider claims no prompt storage/training, operational metadata retained; upstream practices unverified. No live test."
+    },
+    {
+      "id": "replicate-kling-v4-image-december",
+      "provider": "Replicate",
+      "offer": "Kling Image 4.0 December discount",
+      "kind": "promo",
+      "amount": "70% off",
+      "agent_ids": [],
+      "access": [
+        "api"
+      ],
+      "url": "https://replicate.com/kwaivgi/kling-v4-image",
+      "expires": "2026-12-31",
+      "status": "active",
+      "verified_at": "2026-12-17",
+      "notes": "PAID API; 2K $0.0189, 4K $0.0282, 8K $0.0471 per image; references $0.0009/MP. Up to 10 images in series and 10 references. Card, rate limits and retention unverified. Normal pricing Jan 1."
+    },
+    {
+      "id": "bfl-flux-3-1-video-launch",
+      "provider": "Black Forest Labs",
+      "offer": "FLUX 3.1 Video direct API discount",
+      "kind": "promo",
+      "amount": "50% off",
+      "agent_ids": [],
+      "access": [
+        "api"
+      ],
+      "url": "https://bfl.ai/pricing?category=flux+3.1+image",
+      "expires": "2026-12-23",
+      "status": "active",
+      "verified_at": "2026-12-17",
+      "notes": "PAID API; text/image-to-video Fast $0.05–0.195/s, Quality $0.06–0.205/s; reference-to-video Fast $0.055–0.21/s, Quality $0.065–0.22/s. Up to 20 seconds, audio included. Card, throughput, retention and cutoff time unverified."
     }
   ]
 }
