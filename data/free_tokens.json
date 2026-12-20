@@ -1,6 +1,6 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-12-18T15:26:46Z",
+  "updated_at": "2026-12-20T15:49:03.110Z",
   "updated_by": "ChatGPT daily AI deals",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
@@ -106,7 +106,7 @@
       "url": "https://openrouter.ai/nvidia/nemotron-3-ultra-550b-a55b:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-15",
+      "verified_at": "2026-12-20",
       "notes": "55B active / 550B total MoE, 1M context, coding/reasoning/orchestration. Free endpoint logs inputs and outputs for security and NVIDIA model improvement; do not upload confidential information or personal data. Standard OpenRouter free request caps."
     },
     {
@@ -265,7 +265,7 @@
       "url": "https://hiapi.ai/en/promotions/signup-bonus-200",
       "expires": "2035-01-01",
       "status": "active",
-      "verified_at": "2026-12-18",
+      "verified_at": "2026-12-20",
       "notes": "New accounts get 200 credits for API and Playground, worth $0.10 at provider's 2,000 credits/$1 conversion. No purchase advertised for signup; payment-card and actual eligibility untested. Upcoming Nov 24-30 DeepSeek V4.1 Flash 10M tokens/day requires at least one successful account top-up (any amount) according to HiAPI's official Nov 10 checklist; NOT a no-purchase grant. Top-up bonus 5-10% and media spend-back 5-20% are purchase-gated. Trial credits alone may be insufficient for video generation."
     },
     {
@@ -369,7 +369,7 @@
       "url": "https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-15",
+      "verified_at": "2026-12-20",
       "notes": "Released Oct 15; newly cataloged, not a new launch. Text/image/video input, text output, 1M context, tool calling and JSON schema. Free endpoint logs requests for security and NVIDIA product improvement: DO NOT send confidential information or personal data, including faces/voices. OpenRouter free-model request caps; no announced expiry."
     },
     {
@@ -742,7 +742,7 @@
       "url": "https://openrouter.ai/recursive/flint-v1.1:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-14",
+      "verified_at": "2026-12-20",
       "notes": "Released Dec 2; 39.8B total/2.5B active MoE, 262144 context, tool calling and JSON without schema enforcement. No credit purchase required; 20 requests/minute, 50/day or 1000/day after qualifying $10 credit purchase. Card and retention unverified; no announced expiry. Pin free model ID and avoid paid fallback."
     },
     {
@@ -930,7 +930,7 @@
       "url": "https://hiapi.ai/en/promotions",
       "expires": "2026-12-31",
       "status": "active",
-      "verified_at": "2026-12-18",
+      "verified_at": "2026-12-20",
       "notes": "PAID relay inference, distinct from Google's direct free tier; automatic API and Playground discount for all users. Card, throughput, retention and exact expiry time unverified; normal billing after promotion."
     },
     {
@@ -949,23 +949,6 @@
       "status": "active",
       "verified_at": "2026-12-11",
       "notes": "New Google Cloud users with @gmail.com account; no billing information required. Supported Gemini platform APIs and studio only, model-specific quotas; exact model limits and retention unverified. Enabling billing removes free tier; existing Cloud users transition to paid tier. 90 days relative to signup."
-    },
-    {
-      "id": "hiapi-flux-3-1-video-launch",
-      "provider": "HiAPI",
-      "offer": "FLUX 3.1 Video launch discount",
-      "kind": "promo",
-      "amount": "20% off",
-      "agent_ids": [],
-      "access": [
-        "api",
-        "web"
-      ],
-      "url": "https://hiapi.ai/en/promotions/flux-3-1-video-launch-8-fold",
-      "expires": "2026-12-18",
-      "status": "active",
-      "verified_at": "2026-12-18",
-      "notes": "PAID inference; Dec 11–18 across six Standard/Fast text/image/reference-to-video routes. 720p–2160p, 5–20 seconds or automatic duration. Per-second resolution-dependent pricing. Card, throughput, retention and exact cutoff unverified; regular pricing resumes."
     },
     {
       "id": "meldport-monthly-free",
@@ -1067,7 +1050,7 @@
       "url": "https://hiapi.ai/en/promotions/christmas",
       "expires": "2026-12-29",
       "status": "active",
-      "verified_at": "2026-12-18",
+      "verified_at": "2026-12-20",
       "notes": "Purchase required; single top-up minimum $50. Dec 15 08:00 UTC through Dec 29 07:59 UTC. Automatic bonus for all models; does not stack with other top-up rewards, highest eligible reward applies. Card, credit expiry, throughput and retention unverified. Paid balance consumed by inference."
     },
     {
@@ -1084,7 +1067,7 @@
       "url": "https://hiapi.ai/en/promotions",
       "expires": "2026-12-22",
       "status": "active",
-      "verified_at": "2026-12-18",
+      "verified_at": "2026-12-20",
       "notes": "PAID inference discount for text-to-video and image-to-video, listed live by provider. Card, throughput, retention and exact cutoff unverified; regular pricing resumes."
     },
     {
@@ -1208,7 +1191,7 @@
       "url": "https://openrouter.ai/langchain/raven-1:free",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-18",
+      "verified_at": "2026-12-20",
       "notes": "Released Dec 16; 5M context; Decisions API, scores and labels agent trajectories, yes/no, multiple choice and scored questions; not a chat generator. OpenRouter API key; no purchase for :free route, card not required on free plan. Shared 50 requests/day, 20 RPM; 1,000/day after $10 credit purchase. No announced expiry. Provider retention unverified; restrict to public data and disable paid fallback."
     },
     {
@@ -1226,6 +1209,44 @@
       "status": "unverified",
       "verified_at": "2026-12-18",
       "notes": "Released Dec 14; 1M context and parallel tool calls. Model page lists free pricing but free router list does not include it; live capacity untested. OpenRouter API key; no purchase for :free route, card not required on free plan. Shared 50 requests/day, 20 RPM; 1,000/day after $10 credit purchase. No announced expiry. Provider retention unverified; restrict to public data and disable paid fallback."
+    },
+    {
+      "id": "openrouter-prime-intellect-intellect-4-free",
+      "provider": "OpenRouter / Prime Intellect",
+      "offer": "INTELLECT-4 free agentic coding API",
+      "kind": "free-tier",
+      "amount": "$0/M input; $0/M output",
+      "agent_ids": [
+        "opencode",
+        "pi",
+        "hermes",
+        "kilo"
+      ],
+      "access": [
+        "api"
+      ],
+      "url": "https://openrouter.ai/prime-intellect/intellect-4:free",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-20",
+      "notes": "Released Dec 19; 1,048,576 context, 131,072 max completion, tool calling and JSON schema. Standard free account limits apply; no purchase required; card and provider retention not independently verified. No announced expiry. Pin free route and disable paid fallback; not available via EU in-region routing."
+    },
+    {
+      "id": "hiapi-seedance-2-6-launch",
+      "provider": "HiAPI",
+      "offer": "Seedance 2.6 video launch discount",
+      "kind": "promo",
+      "amount": "20% off",
+      "agent_ids": [],
+      "access": [
+        "api",
+        "web"
+      ],
+      "url": "https://hiapi.ai/en/promotions/seedance-2-6-launch",
+      "expires": "2026-12-26",
+      "status": "active",
+      "verified_at": "2026-12-20",
+      "notes": "PAID inference Dec 19–26 for text-to-video, image-to-video and reference-to-video. Provider guide advertises $0.2888/sec starting promotional price at 720p. Card, rate limits, retention and exact cutoff unverified. Older model page says coming soon; live inference not tested. Regular pricing resumes."
     }
   ]
 }
