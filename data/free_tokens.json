@@ -1,7 +1,7 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-12-21T15:06:28.185Z",
-  "updated_by": "daily-ai-token-deals",
+  "updated_at": "2026-12-22T15:16:14Z",
+  "updated_by": "ChatGPT",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
     {
@@ -169,7 +169,7 @@
       "url": "https://openrouter.ai/collections/free-models",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-21",
+      "verified_at": "2026-12-22",
       "notes": "Model openrouter/free routes to an eligible zero-priced model, which may vary per call. OpenRouter :free variants require no credit purchase; default 50 requests/day and 20/min, 1,000/day after $10 purchased. No fixed token allowance. Verified OpenRouter free catalog: :free models are 20 requests/min and 50/day, rising to 1,000/day after a qualifying $10 credit purchase; failed requests count toward daily cap. Official collection reconfirmed 20 RPM, 50 requests/day without purchase or 1000/day after $10 credit purchase."
     },
     {
@@ -265,7 +265,7 @@
       "url": "https://hiapi.ai/en/promotions/signup-bonus-200",
       "expires": "2035-01-01",
       "status": "active",
-      "verified_at": "2026-12-21",
+      "verified_at": "2026-12-22",
       "notes": "New accounts get 200 credits for API and Playground, worth $0.10 at provider's 2,000 credits/$1 conversion. No purchase advertised for signup; payment-card and actual eligibility untested. Upcoming Nov 24-30 DeepSeek V4.1 Flash 10M tokens/day requires at least one successful account top-up (any amount) according to HiAPI's official Nov 10 checklist; NOT a no-purchase grant. Top-up bonus 5-10% and media spend-back 5-20% are purchase-gated. Trial credits alone may be insufficient for video generation."
     },
     {
@@ -930,7 +930,7 @@
       "url": "https://hiapi.ai/en/promotions",
       "expires": "2026-12-31",
       "status": "active",
-      "verified_at": "2026-12-21",
+      "verified_at": "2026-12-22",
       "notes": "PAID relay inference, distinct from Google's direct free tier; automatic API and Playground discount for all users. Card, throughput, retention and exact expiry time unverified; normal billing after promotion."
     },
     {
@@ -1050,25 +1050,8 @@
       "url": "https://hiapi.ai/en/promotions/christmas",
       "expires": "2026-12-29",
       "status": "active",
-      "verified_at": "2026-12-21",
+      "verified_at": "2026-12-22",
       "notes": "Purchase required; single top-up minimum $50. Dec 15 08:00 UTC through Dec 29 07:59 UTC. Automatic bonus for all models; does not stack with other top-up rewards, highest eligible reward applies. Card, credit expiry, throughput and retention unverified. Paid balance consumed by inference."
-    },
-    {
-      "id": "hiapi-kling-4-5-preview-launch",
-      "provider": "HiAPI",
-      "offer": "Kling 4.5 Preview video discount",
-      "kind": "promo",
-      "amount": "20% off",
-      "agent_ids": [],
-      "access": [
-        "api",
-        "web"
-      ],
-      "url": "https://hiapi.ai/en/promotions",
-      "expires": "2026-12-22",
-      "status": "active",
-      "verified_at": "2026-12-21",
-      "notes": "PAID inference discount for text-to-video and image-to-video, listed live by provider. Card, throughput, retention and exact cutoff unverified; regular pricing resumes."
     },
     {
       "id": "vaaya-free-llm-api",
@@ -1245,7 +1228,7 @@
       "url": "https://hiapi.ai/en/promotions/seedance-2-6-launch",
       "expires": "2026-12-26",
       "status": "active",
-      "verified_at": "2026-12-21",
+      "verified_at": "2026-12-22",
       "notes": "PAID inference Dec 19–26 for text-to-video, image-to-video and reference-to-video. Provider guide advertises $0.2888/sec starting promotional price at 720p. Card, rate limits, retention and exact cutoff unverified. Older model page says coming soon; live inference not tested. Regular pricing resumes."
     },
     {
@@ -1263,6 +1246,47 @@
       "status": "active",
       "verified_at": "2026-12-21",
       "notes": "No card or purchase required; sign up and create API key. Free text requests up to 8,000 input and 2,000 output tokens; tool calling supported. Provider states free requests never charged and quota exhaustion returns error. Paid top-ups from $5; per-key budgets available. Media retained until deleted; text retention and training policy unverified. No announced end date. Model-specific media limits and regional eligibility untested. OpenAI-compatible base https://api.clod.io/v1."
+    },
+    {
+      "id": "requesty-free-models",
+      "provider": "Requesty",
+      "offer": "Recurring free gateway models",
+      "kind": "free-tier",
+      "amount": "200 requests per day",
+      "agent_ids": [
+        "opencode",
+        "pi",
+        "hermes",
+        "kilo"
+      ],
+      "access": [
+        "api"
+      ],
+      "url": "https://www.requesty.ai/pricing",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-22",
+      "notes": "No card or purchase; shared across free models. Current catalog https://www.requesty.ai/models/free lists Nemotron 3.5 Lightning, 3 Ultra, 3 Nano Omni and Gemma 4 31B IT. Paying organizations get 1,000/day per official changelog. RPM not independently confirmed. EU data residency advertised; review free-plan content licence at https://www.requesty.ai/terms before confidential use. Disable paid fallback and auto recharge if funded. No fixed expiry."
+    },
+    {
+      "id": "axforge-serverless-free",
+      "provider": "AxForge",
+      "offer": "Recurring serverless token allowance",
+      "kind": "free-tier",
+      "amount": "3M free serverless tokens every 30 days",
+      "agent_ids": [
+        "opencode",
+        "pi",
+        "hermes"
+      ],
+      "access": [
+        "api"
+      ],
+      "url": "https://axforge.ai/",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-22",
+      "notes": "New accounts; OpenAI-compatible API. Card check reported by third party but not confirmed on official page; purchase requirement, eligible models, throughput, retention and paid fallback unverified. No fixed expiry stated."
     }
   ]
 }
