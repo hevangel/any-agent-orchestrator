@@ -41,6 +41,7 @@ RECIPE = {
     "tileKinds": {"flow-video-tile": "video", "flow-image-tile": "image",
                   "flow-character-tile": "character", "flow-scene-tile": "scene",
                   "flow-collection-tile": "collection"},
+    "scroller": ".cdk-virtual-scrollable",  # the media grid; scrolling it down hides the top toolbar
     "dismiss": [{"text": "uses cookies", "button": "No thanks"}],  # cookie banner covers the composer
     "addMenu": "Add media menu",        # top bar "+": Upload | New collection | Create character | New scene
     "toggle": "button[role=radio]",     # aspect ratio and count groups: aria-checked
@@ -138,7 +139,15 @@ SCRIPT = r"""async page => {
     page.locator('flow-slot-chip-button:has(mat-icon:text-is("accessibility_new")) button'))).first();
   const faceSlot = () => visible(slot(/^(Portrait|Face)$/i)).first();
   const waitForEditor = (timeout = cfg.timeoutMs) => page.waitForURL(url => editorPath.test(url.pathname), { timeout });
+  // Flow hides the top toolbar (view filters, "Add media menu") once the media grid scrolls down.
+  const showToolbar = async () => {
+    await page.evaluate(sel => {
+      for (const grid of document.querySelectorAll(sel)) grid.scrollTop = 0;
+    }, r.scroller);
+    await button(r.addMenu).waitFor({ timeout: 5000 }).catch(() => {});
+  };
   const openView = async name => {
+    await showToolbar();
     const toolbar = page.getByRole('button', { name, exact: true });
     const legacy = page.getByRole('navigation', { name: 'Project navigation' })
       .locator('button, a').filter({ hasText: new RegExp('\\b' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$') });
@@ -280,7 +289,7 @@ SCRIPT = r"""async page => {
     const kindEl = [...t.querySelectorAll('*')].find(e => kinds[e.tagName.toLowerCase()]);
     const img = t.querySelector('img');
     const name = [...t.querySelectorAll('button')].map(b => (b.getAttribute('aria-label') || b.innerText || '').trim())
-      .filter(s => s && !['Favourite', 'Reuse prompt', 'Download', 'Animate', 'More options', 'Expand'].includes(s))[0]
+      .filter(s => s && !['Favourite', 'Remove favourite', 'Reuse prompt', 'Download', 'Animate', 'More options', 'Expand'].includes(s))[0]
       || t.querySelector('.character-tile-name, flow-scene-tile .title')?.textContent.trim() || (img && img.alt) || '';
     return { index: i + 1, type: kindEl ? kinds[kindEl.tagName.toLowerCase()] : null, name, thumbnail: img?.currentSrc || img?.src || null, selected: false };
   }), { sel: r.tile, kinds: r.tileKinds });
@@ -410,8 +419,9 @@ SCRIPT = r"""async page => {
     const tile = await pickTile(media);
     const video = tile.locator('flow-video-tile .container');
     const scene = tile.locator('flow-scene-tile .tile-container');
-    if (await video.count()) await video.click({ position: { x: 30, y: 30 } });
-    else if (await scene.count()) await scene.click({ position: { x: 30, y: 30 } });
+    // Click the middle: the corners hold the tile's own buttons (Favourite is top left).
+    if (await video.count()) await video.click();
+    else if (await scene.count()) await scene.click();
     else throw new Error('Choose a Flow video or scene');
     await button('Done editing scene').waitFor({ timeout: 15000 });
   };
@@ -563,6 +573,7 @@ SCRIPT = r"""async page => {
         if (cfg.op === 'upload-open') await openProject(await resolveProject(cfg.project));
         await page.locator(r.tile).first().waitFor({ timeout: 6000 }).catch(() => {});
         const before = await tiles();
+        await showToolbar();
         await button(r.addMenu).click();
         await page.getByRole('menuitem', { name: 'Upload', exact: true }).click({ noWaitAfter: true, timeout: 5000 });
         return out({ ok: true, before });
@@ -592,6 +603,7 @@ SCRIPT = r"""async page => {
         if (cfg.op === 'upload-file') await openProject(await resolveProject(cfg.project));
         await page.locator(r.tile).first().waitFor({ timeout: 6000 }).catch(() => {});
         const before = await tiles();
+        await showToolbar();
         await button(r.addMenu).click();
         const [chooser] = await Promise.all([
           page.waitForEvent('filechooser', { timeout: 15000 }),
@@ -897,6 +909,10 @@ def generate(kind, prompt, directory, timeout_s=720, *, aspect_ratio=None, refer
     if start_frame or end_frame:
         if kind != "video" or not project or references or characters:
             raise ValueError("Flow frames require video and --project, with no ingredients")
+        for frame in (start_frame, end_frame):
+            if frame and any(sep in str(frame) for sep in "/\\") and Path(frame).is_file():
+                raise ValueError(f"Flow frames use images already in the project; upload {frame} first "
+                                 f"(aao flow upload), then pass its name: {Path(frame).name}")
     directory = Path(directory).resolve()
     ok, _, error = web.open_target(TARGET)
     if not ok:

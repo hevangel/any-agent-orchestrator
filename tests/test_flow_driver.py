@@ -99,3 +99,67 @@ def test_upload_wait_accepts_new_file_when_rendered_tile_count_stays_constant(tm
     result, calls = done.stdout.strip().rsplit(" ", 1)
     assert json.loads(result)["uploaded"] == 1
     assert calls == "3"
+
+
+# A page whose top toolbar disappears once the media grid is scrolled down, as Flow's does.
+SCROLLED_PAGE = """
+        let hidden = true;
+        const clicked = [];
+        const loc = (name, topbar) => ({
+          first() { return this; }, last() { return this; }, nth() { return this; }, or() { return this; },
+          and() { return this; }, filter() { return this; }, locator(sel) { return loc(sel); },
+          getByRole(role, o) { return loc(String(o?.name)); }, frameLocator() { return this; },
+          count: async () => 1, isVisible: async () => false,
+          waitFor: async () => { if (topbar && hidden) throw new Error('toolbar is hidden: ' + name); },
+          click: async options => {
+            if (topbar && hidden) throw new Error('toolbar is hidden: ' + name);
+            clicked.push([name, options?.position || null]);
+          },
+        });
+        const page = {
+          url: () => 'https://flow.google.com/project/00000000-0000-0000-0000-000000000000',
+          goto: async () => {}, waitForTimeout: async () => {}, keyboard: { press: async () => {} },
+          locator: sel => loc(sel), getByText: () => loc('text'),
+          getByRole: (role, o) => loc(String(o?.name), ['Add media menu', 'Characters'].includes(o?.name)),
+          evaluate: async (fn, arg) => {
+            if (arg === '.cdk-virtual-scrollable') { hidden = false; return; }
+            return [{ index: 1, type: 'video', name: 'Clip', thumbnail: 'clip' }];
+          },
+        };
+        run(page).then(result => console.log(JSON.stringify({ result: JSON.parse(result), clicked })));
+"""
+
+
+def run_on_scrolled_page(tmp_path, op, **args):
+    cfg = {"recipe": web_flow.RECIPE, "op": op, "loginUrl": web.LOGIN_URL, "timeoutMs": 500,
+           "project": "00000000-0000-0000-0000-000000000000", **args}
+    fixture = tmp_path / "flow-scrolled.js"
+    fixture.write_text("const run = " + web_flow.SCRIPT.replace("__CFG__", json.dumps(cfg)) + "\n" + SCROLLED_PAGE,
+                       encoding="utf-8")
+    done = subprocess.run(["node", str(fixture)], capture_output=True, text=True, check=True)
+    return json.loads(done.stdout)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+@pytest.mark.parametrize("op, control", [("generate-reference-open", "Add media menu"), ("characters", "Characters")])
+def test_scrolled_page_gets_its_toolbar_back_before_it_is_used(tmp_path, op, control):
+    done = run_on_scrolled_page(tmp_path, op)
+    assert done["result"]["ok"] is True, done["result"]
+    assert [control, None] in done["clicked"]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_timeline_opens_from_the_middle_of_the_tile_not_the_favourite_corner(tmp_path):
+    clicked = run_on_scrolled_page(tmp_path, "extend", media="1", prompt="Go on")["clicked"]
+    assert clicked[0] == ["flow-video-tile .container", None]
+
+
+def test_tiles_ignores_the_star_of_a_favourite_clip():
+    assert "'Remove favourite'" in web_flow.SCRIPT
+
+
+def test_frames_refuse_a_local_file_and_say_what_to_do(tmp_path):
+    frame = tmp_path / "entrance.png"
+    frame.write_bytes(b"png")
+    with pytest.raises(ValueError, match=r"upload .* then pass its name: entrance.png"):
+        web_flow.generate("video", "Walk in", tmp_path, project="p", start_frame=str(frame))
