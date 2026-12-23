@@ -194,7 +194,7 @@ def normalize_claude_web(listing):
             seen.add(item.get("id"))
             url = item.get("url") or (f"https://claude.ai/code/{item['id']}" if item.get("id") else None)
             tasks.append(_task("claude", item.get("id"), item.get("title"), item.get("status") or "unknown", url,
-                               pr=item.get("pr")))
+                               repo=item.get("repo"), pr=item.get("pr")))
     return tasks
 
 
@@ -204,7 +204,7 @@ def normalize_codex_web(listing):
     for t in (listing or {}).get("threads") or []:
         if t.get("runsOn") != "cloud" or not t.get("id"):
             continue
-        tasks.append(_task("codex", t["id"], t.get("title"), "active" if t.get("active") else "idle", t.get("url")))
+        tasks.append(_task("codex", t["id"], t.get("title"), "active" if t.get("active") else "idle", t.get("url"), repo=t.get("repo")))
     return tasks
 
 
@@ -305,7 +305,7 @@ def refresh_antigravity_cloud():
         # Remote Control machine IDs begin with rc~. Only UUIDs identify hosted conversations.
         if web_antigravity.CONVERSATION.fullmatch(key):
             url = web_antigravity._conversation_url("c/" + key)
-            tasks[key] = _task("antigravity", key, row.get("title"), "unknown", url)
+            tasks[key] = _task("antigravity", key, row.get("title"), "unknown", url, repo=row.get("repo"))
     cloud_limits.inspect_sessions("antigravity", tasks.values())
     data = {"read_at": datetime.now(timezone.utc).isoformat(), "tasks": list(tasks.values())}
     write_json(STATE_DIR / ANTIGRAVITY_CLOUD_FILE, data)

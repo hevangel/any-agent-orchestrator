@@ -82,12 +82,32 @@ def cmd_tui(args):
 def cmd_agents(args):
     from orchestrator import fleet
 
+    if args.op == "console":
+        from orchestrator import cloud_control
+
+        cloud_control.split_target(args.target)
+        print("Cloud session", args.target, "  /log to reload, /quit to close")
+        command = "/log"
+        while command != "/quit":
+            if command:
+                result = (fleet.read_agent_log(args.target, machine="cloud") if command == "/log"
+                          else fleet.send_agent_input(args.target, command, machine="cloud"))
+                print(result.get("text") or result.get("error") or "Sent")
+            try:
+                command = input("Prompt> ").strip()
+            except (EOFError, KeyboardInterrupt):
+                break
+        return 0
     if args.op == "list":
-        res = fleet.list_agents(machine=args.machine)
+        res = fleet.running_agents(machine=args.machine)
         if args.json:
             print(json.dumps(res, indent=2))
             return 0
         for a in res["agents"]:
+            if a["machine"] == "cloud":
+                print(f"  cloud        {a['session']}  {a['agent']}  {a['status']} {a.get('limit_reset') or ''}  "
+                      f"{a.get('cwd') or ''}  {a['name']}  {a.get('url') or ''}")
+                continue
             print(f"{a['machine']:12} {a['name'] or a['pane_id'] or '-':20} {a['agent'] or '-':12} {a['status']:10} {a['cwd'] or ''}")
         for m, err in res["errors"].items():
             print(f"! {m}: {err}", file=sys.stderr)
@@ -103,7 +123,7 @@ def cmd_agents(args):
         return 0 if res["ok"] else 1
     if args.op == "send":
         raw_targets = [t.strip() for t in args.target.split(",") if t.strip()] + list(args.also or [])
-        if len(raw_targets) == 1 and ":" not in raw_targets[0]:
+        if len(raw_targets) == 1 and (args.machine == "cloud" or ":" not in raw_targets[0]):
             res = fleet.send_agent_input(raw_targets[0], args.text, machine=args.machine, keys=args.keys)
             if args.json:
                 print(json.dumps(res, indent=2))
@@ -111,7 +131,8 @@ def cmd_agents(args):
                 print(res["error"] or "send failed", file=sys.stderr)
             return 0 if res["ok"] else 1
         targets = [
-            ({"machine": t.partition(":")[0], "target": t.partition(":")[2]} if ":" in t
+            ({"machine": "cloud", "target": t} if args.machine == "cloud" else
+             {"machine": t.partition(":")[0], "target": t.partition(":")[2]} if ":" in t
              else {"machine": args.machine, "target": t})
             for t in raw_targets
         ]
@@ -150,14 +171,6 @@ def cmd_agents(args):
         return 0
     if args.op == "open-cloud":
         try:
-            if args.provider == "antigravity":
-                import webbrowser
-                from orchestrator.web_antigravity import _conversation_url
-
-                url = _conversation_url("c/" + (args.id or ""))
-                opened = webbrowser.open(url)
-                print(json.dumps({"ok": opened, "url": url}) if args.json else url)
-                return 0 if opened else 1
             res = fleet.open_cloud_session(args.provider, args.id or "", title=args.title, url=args.url)
         except (ValueError, RuntimeError) as exc:
             if args.json:
@@ -1911,7 +1924,7 @@ def main(argv=None):
 
     p = sub.add_parser("agents", help="list, read, control, and launch running herdr agents", parents=[json_flag])
     ops = p.add_subparsers(dest="op", required=True)
-    o = ops.add_parser("list", help="list live running herdr agents across local and SSH machines", parents=[json_flag])
+    o = ops.add_parser("list", help="list running agents across local, SSH and cloud machines", parents=[json_flag])
     o.add_argument("--machine", help="filter to one machine (local or SSH label)")
     o = ops.add_parser("read", help="tail output from a running agent", parents=[json_flag])
     o.add_argument("target", help="agent name or pane id")
@@ -1931,7 +1944,7 @@ def main(argv=None):
     o.add_argument("--workspace", help="workspace id to close")
     o = ops.add_parser("launch", help="launch a new coding agent into herdr", parents=[json_flag])
     o.add_argument("--agent", required=True, help="agent id with herdr_kind in agents.json")
-    o.add_argument("--machine", default="local", help="target machine (local or SSH label)")
+    o.add_argument("--machine", default="local", help="target machine (local, cloud or SSH label)")
     o.add_argument("--repo", help="owner/name to resolve checkout path from workspace/project-location.json")
     o.add_argument("--cwd", help="explicit working directory override")
     o.add_argument("--branch", help="optional git worktree branch to create")
@@ -1941,10 +1954,12 @@ def main(argv=None):
     o.add_argument("--permission", choices=["auto", "yolo"])
     o.add_argument("--model")
     o.add_argument("--name", help="custom herdr agent/workspace label")
-    o = ops.add_parser("open-cloud", help="open a Codex, Claude Code, or Kiro cloud session in herdr workspace aao-cloud-agents",
+    o = ops.add_parser("console", help="read and send to an existing cloud session")
+    o.add_argument("target", help="provider:session-id")
+    o = ops.add_parser("open-cloud", help="open a cloud session in herdr workspace aao-cloud-agents",
                        parents=[json_flag])
     o.add_argument("provider", choices=["codex", "claude", "kiro", "antigravity"])
-    o.add_argument("id", nargs="?", default="", help="session id (Codex opens its cloud task browser)")
+    o.add_argument("id", nargs="?", default="", help="cloud session ID")
     o.add_argument("--title", help="tab label")
     o.add_argument("--url", help="session URL (Claude Code attach)")
     p.set_defaults(func=cmd_agents)

@@ -46,9 +46,11 @@ nav button[aria-selected="true"] { color: var(--ink); border-color: var(--ink-2)
 main { max-width: 1280px; margin: 0 auto; padding: 0 16px 48px; }
 section[hidden] { display: none; }
 .meta { color: var(--muted); font-size: 12px; }
-.agent-tools { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:12px; align-items:start }
+.agent-tools { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; align-items:start }
 .agent-tools > div { min-width:0 }
-.agent-controls { display:grid; gap:12px; grid-template-columns:minmax(0,1fr) }
+.cloud-tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0 }
+.cloud-tools .meta { margin-right:10px }
+#running-agents td.wrap { min-width:100px; max-width:290px; overflow-wrap:anywhere }
 @media(max-width:1000px){ .agent-tools { grid-template-columns:minmax(0,1fr) } }
 .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 .host-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); }
@@ -126,6 +128,7 @@ ul.tree li { margin: 3px 0; overflow-wrap: anywhere; }
 .fleet-form { display: grid; gap: 8px 12px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); align-items: end; margin-top: 8px; }
 .fleet-form label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--ink-2); }
 .fleet-form input, .fleet-form textarea, .fleet-form select { font: inherit; background: var(--page); color: var(--ink); border: 1px solid var(--ring); border-radius: 6px; padding: 5px 8px; }
+.fleet-form label[hidden] { display:none }
 .fleet-form .full { grid-column: 1 / -1; }
 .btn-sm { font: inherit; font-size: 11px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--ring); background: var(--page); color: var(--ink); cursor: pointer; }
 .btn-sm.danger { color: var(--critical); border-color: var(--critical); }
@@ -345,7 +348,10 @@ async function refreshAgentsPanel() {
 }
 function renderLiveAgentsCard() {
   const live = (agentsBundle && agentsBundle.live) || {};
-  const list = live.agents || [];
+  const providers = cloudBundle?.providers || [];
+  const list = [...(live.agents || []), ...providers.flatMap(p => (p.tasks || []).map(t => ({
+    machine: "cloud", agent: p.provider, name: p.provider + ":" + t.id, status: t.state, cwd: t.repo, task: t, webRead:p.web_read_at
+  })))];
   // Per-machine query errors (an unreachable host, say) are left to the Machines tab.
   const statusEl = h("div", { class: "meta", style: "margin-top:6px" }, agentsNotice);
   const logWrap = h("div", {});
@@ -363,16 +369,17 @@ function renderLiveAgentsCard() {
   }
   const selBar = selectedAgents.size ? h("div", { class: "sel-chips" },
     h("span", { class: "meta" }, `Selected (${selectedAgents.size}):`),
-    ...[...selectedAgents.values()].map(s => h("span", { class: "chip", style: "margin-left:0" }, `${s.machine}:${s.target}`)),
+    ...[...selectedAgents.values()].map(s => h("span", { class: "chip", style: "margin-left:0", title:s.target }, s.label || s.machine + ":" + s.target)),
     h("button", { class: "btn-sm", onclick: () => { selectedAgents.clear(); renderAgents(agentsBundle, { force: true }); } }, "Clear")) : null;
   const sendRow = renderSendBox(statusEl);
-  return h("div", { class: "card", style: "margin-bottom:12px" },
+  return h("div", { class: "card", id: "running-agents", style: "margin-bottom:12px" },
     h("div", { class: "links", style: "justify-content:space-between;align-items:center" },
-      h("h3", { style: "margin:0" }, "Running herdr agents (live)", h("span", { class: "chip" }, `${list.length} active`),
+      h("h3", { style: "margin:0" }, "Running Agents", h("span", { class: "chip" }, `${list.length} sessions`),
         h("span", { class: "meta", style: "margin-left:8px;font-weight:400" }, "click rows to select/unselect for multi-agent send")),
       h("button", { class: "btn-sm", onclick: refreshAgentsPanel }, "Query live")),
+    renderCloudTools(providers),
     list.length ? h("div", { class: "table-wrap" }, h("table", {},
-      h("tr", {}, ...["", "Machine", "Name", "Agent", "Status", "Dir", "Title", "Actions"].map(t => h("th", {}, t))),
+      h("tr", {}, ...["", "Machine", "Name", "Agent", "Status", "Dir/Repo", "Title", "Actions"].map(t => h("th", {}, t))),
       list.map(a => {
         const target = a.name || a.pane_id || "";
         const key = `${a.machine}\0${target}`;
@@ -380,17 +387,22 @@ function renderLiveAgentsCard() {
         return h("tr", {
           class: "agent-row" + (isSel ? " selected" : ""),
           onclick: ev => {
-            if (ev.target.closest("button")) return;
+            if (ev.target.closest("button,a")) return;
             if (selectedAgents.has(key)) selectedAgents.delete(key);
-            else selectedAgents.set(key, { machine: a.machine, target });
+            else selectedAgents.set(key, { machine: a.machine, target, label:a.task ? a.agent + ": " + (a.task.title || a.task.id) : null });
             renderAgents(agentsBundle, { force: true });
           },
         },
           h("td", {}, isSel ? "✓" : ""),
           h("td", {}, a.machine),
-          h("td", {}, h("code", {}, target)),
+          a.task ? h("td", {class:"wrap"}, a.task.url
+            ? h("a", {href:a.task.url, target:"_blank", rel:"noopener", title:target}, a.task.title || a.task.id)
+            : a.task.title || a.task.id) : h("td", {}, h("code", {}, target)),
           h("td", {}, a.agent || ""),
-          h("td", {}, a.status || ""),
+          h("td", {class:a.task ? "wrap" : null}, a.status || "",
+            a.task?.limit_reset ? h("div", {class:"meta"}, a.task.limit_reset) : null,
+            a.task && a.webRead && Date.now() - Date.parse(a.webRead) > 3600000
+              ? h("div", {class:"meta", title:fmtLocal(a.webRead)}, "Cached") : null),
           h("td", { class: "wrap" }, a.cwd || ""),
           h("td", { class: "wrap" }, a.title || ""),
           h("td", {},
@@ -398,19 +410,24 @@ function renderLiveAgentsCard() {
               const res = await postJson("/api/agents/read", { target, machine: a.machine, lines: 120 });
               selectedLog = { name: target, machine: a.machine, text: res.ok ? res.text : (res.error || "failed") };
               renderAgents(agentsBundle, { force: true });
+              $("#running-agents .log-box")?.scrollIntoView({block:"nearest"});
             } }, "Log"), " ",
-            h("button", { class: "btn-sm", onclick: async () => {
+            h("button", { class: "btn-sm", title: a.agent === "kiro" && a.task ? "Stop local Kiro attachment" : null, onclick: async () => {
               const res = await postJson("/api/agents/stop", { target, machine: a.machine, kill: false, workspace_id: a.workspace_id });
-              statusEl.textContent = agentsNotice = res.ok ? `Stopped ${target}.` : `Error: ${res.error}`;
+              statusEl.textContent = agentsNotice = res.ok ? `Stop requested for ${target}.` : `Error: ${res.error}`;
               await refreshAgentsPanel();
             } }, "Stop"), " ",
-            h("button", { class: "btn-sm danger", onclick: async () => {
+            h("button", { class: "btn-sm danger",
+              disabled: !!a.task && !live.agents?.some(x => x.machine === "local" && x.name === "cloud-" + a.agent + "-" + a.task.id.replace(/[^a-z0-9]/gi,"").slice(-8)),
+              title: a.task ? "Kill the attached local herdr client only. Hosted sessions cannot be force-killed." : null,
+              onclick: async () => {
+              if (a.task && !confirm("Kill the local herdr attachment? The cloud session may continue.")) return;
               const res = await postJson("/api/agents/stop", { target, machine: a.machine, kill: true, workspace_id: a.workspace_id });
-              statusEl.textContent = agentsNotice = res.ok ? `Killed ${target}.` : `Error: ${res.error}`;
+              statusEl.textContent = agentsNotice = res.ok ? (a.task ? "Closed local attachment." : "Killed " + target + ".") : `Error: ${res.error}`;
               await refreshAgentsPanel();
-            } }, "Kill")));
+            } }, "Kill"), a.task ? " " : null, a.task ? openInHerdr(a.agent, a.task, statusEl) : null));
       })))
-      : h("p", { class: "meta" }, "No live running herdr agents reported."),
+      : h("p", { class: "meta" }, "No running agents reported."),
     selBar, sendRow, logWrap, statusEl);
 }
 // The prompt box sends now, or, with "every N minutes" or a cron schedule filled in, creates a
@@ -444,7 +461,7 @@ function renderSendBox(statusEl) {
     const text = sendDraft.text.trim();
     if (!n) { statusEl.textContent = agentsNotice = "Select one or more running agents in the table first."; return; }
     if (!text) { statusEl.textContent = agentsNotice = "Type a prompt first."; prompt.focus(); return; }
-    const targets = [...selectedAgents.values()];
+    const targets = [...selectedAgents.values()].map(({machine,target}) => ({machine,target}));
     button.disabled = true;
     try {
       if (scheduled()) {
@@ -584,7 +601,7 @@ function openCronDialog(current, onUse) {
 }
 function renderLaunchCard() {
   const opts = (agentsBundle && agentsBundle.options) || { machines: ["local"], agents: [], repos: [], accounts: [] };
-  const mSel = h("select", {}, (opts.machines || ["local"]).map(m => h("option", { value: m }, m)));
+  const mSel = h("select", {}, [...(opts.machines || ["local"]), "cloud"].map(m => h("option", { value: m }, m)));
   const aSel = h("select", {}, (opts.agents || []).map(a => h("option", { value: a.id }, `${a.id} (${a.name})`)));
   const rSel = h("select", {}, [h("option", { value: "" }, "(custom / none)"), ...(opts.repos || []).map(r => h("option", { value: r.repo }, `${r.repo} [${r.project_id}]`))]);
   const cwdIn = h("input", { placeholder: "Working directory (auto from repo)" });
@@ -592,7 +609,7 @@ function renderLaunchCard() {
     const r = (opts.repos || []).find(x => x.repo === rSel.value);
     if (!r) return;
     const match = (r.locations || []).find(l => l.machine === mSel.value && l.path) || (r.locations || []).find(l => l.path);
-    if (match) cwdIn.value = match.path;
+    if (match && mSel.value !== "cloud") cwdIn.value = match.path;
   };
   rSel.addEventListener("change", syncCwd);
   mSel.addEventListener("change", syncCwd);
@@ -603,23 +620,41 @@ function renderLaunchCard() {
   const promptIn = h("textarea", { rows: 2, placeholder: "Initial prompt to send once idle…" });
   const msg = h("div", { class: "meta", style: "margin-top:6px" });
   const btn = h("button", { class: "btn", onclick: async () => {
-    btn.disabled = true; msg.textContent = "Launching into herdr…";
+    const cloud = mSel.value === "cloud";
+    if (cloud && !promptIn.value.trim() && !issueIn.value.trim()) { msg.textContent = "Enter a cloud prompt or issue."; return; }
+    btn.disabled = true; msg.textContent = cloud ? "Launching cloud session…" : "Launching into herdr…";
     try {
       const res = await postJson("/api/agents/launch", {
-        machine: mSel.value, agent: aSel.value, repo: rSel.value || null, cwd: cwdIn.value.trim() || null,
-        worktree_branch: branchIn.value.trim() || null, account: acctSel.value || null,
+        machine: mSel.value, agent: aSel.value, repo: rSel.disabled ? null : rSel.value || null, cwd: cloud ? null : cwdIn.value.trim() || null,
+        worktree_branch: cloud ? null : branchIn.value.trim() || null, account: cloud ? null : acctSel.value || null,
         permission: permSel.value, issue: issueIn.value.trim() || null, prompt: promptIn.value.trim() || null,
       });
       if (res.ok) {
-        msg.textContent = `Launched ${res.agent_name} on ${res.machine} (${res.cwd || "default dir"}).`;
+        agentsNotice = msg.textContent = cloud ? "Started " + res.agent_name + " in the cloud. Refresh cloud to see the session." : "Launched " + res.agent_name + " on " + res.machine + ".";
+        promptIn.value = "";
         await refreshAgentsPanel();
       } else {
         msg.textContent = `Error: ${res.error || "launch failed"}`;
       }
     } finally { btn.disabled = false; }
   } }, "Launch into herdr");
-  return h("div", { class: "card" },
-    h("h3", {}, "Launch new agent into herdr"),
+  const localOptions = [...aSel.options];
+  function syncLaunch() {
+    const cloud = mSel.value === "cloud";
+    for (const input of [cwdIn, branchIn, acctSel, permSel]) input.parentElement.hidden = cloud;
+    rSel.disabled = cloud && ["codex", "antigravity"].includes(aSel.value);
+    rSel.parentElement.hidden = rSel.disabled;
+    promptIn.placeholder = cloud ? "Required initial cloud prompt" : "Initial prompt to send once idle…";
+    btn.textContent = cloud ? "Launch cloud agent" : "Launch into herdr";
+    msg.textContent = !cloud ? "" : ({claude:"Uses the local checkout for the selected repo.", codex:"Uses the default Codex cloud environment.", antigravity:"Uses Remote with No Project and Request Review.", kiro:"Starts a Kiro cloud sandbox. Tools run without approval prompts."})[aSel.value];
+  }
+  mSel.addEventListener("change", () => {
+    aSel.replaceChildren(...(mSel.value === "cloud" ? ["claude","codex","kiro","antigravity"].map(id=>h("option",{value:id},id)) : localOptions));
+    syncLaunch();
+  });
+  aSel.addEventListener("change", syncLaunch);
+  return h("div", { class: "card", id:"agent-launch" },
+    h("h3", {}, "Launch new agent"),
     h("div", { class: "fleet-form" },
       h("label", {}, "Machine", mSel),
       h("label", {}, "Agent", aSel),
@@ -675,16 +710,15 @@ function renderAgents(data, { force = false } = {}) {
   const busy = document.querySelector("dialog.cron-dialog[open]") || document.activeElement?.closest?.("#tab-agents .send-box");
   if (busy && !force && data) return;
   fill(sec,
-    h("p", { class: "meta" }, "Live ", h("code", {}, "herdr"), " agents across local and SSH machines, interactive launching with ", h("code", {}, "workspace/project-location.json"), " checkouts, and prompts sent into running agents now or on a schedule."),
     renderLiveAgentsCard(),
-    h("div", { class: "agent-tools" }, h("div", { class: "agent-controls" }, renderLaunchCard(), renderSchedulesCard()), renderCloudCard()));
+    h("div", { class: "agent-tools" }, $("#agent-launch") || renderLaunchCard(), renderSchedulesCard()));
 }
 /* Cloud agents: sessions hosted by the AI labs (state/cloud.json, refreshed every 2 min). */
 let cloudBundle = null;
 function renderCloud(data) {
   cloudBundle = data;
-  const el = $("#cloud-card");
-  if (el) el.replaceWith(renderCloudCard());
+  const el = $("#running-agents");
+  if (el && !document.activeElement?.closest?.(".send-box")) el.replaceWith(renderLiveAgentsCard());
 }
 // Opens the session in the herdr workspace "aao-cloud-agents" (created on first use), attached
 // with the provider's own CLI: kiro-cli chat --resume-id, claude --cloud, codex cloud.
@@ -697,6 +731,7 @@ function openInHerdr(provider, t, msg) {
       msg.textContent = !res.ok ? `Error: ${res.error}`
         : res.reused ? `Already open in herdr workspace "${res.workspace}" as ${res.agent_name || res.pane_id}`
         : `Opened in herdr workspace "${res.workspace}": ${res.command}`;
+      if (res.ok) { agentsNotice = msg.textContent; await refreshAgentsPanel(); }
     } finally { btn.disabled = false; }
   } }, "Open in herdr");
   return btn;
@@ -718,37 +753,14 @@ async function refreshCloud(provider = "") {
     renderCloud(cloudBundle);
   }
 }
-function renderCloudCard() {
-  const data = cloudBundle;
-  const msg = h("div", { class: "meta", role: "status" }, cloudNote);
-  const refresh = h("button", { class: "btn-sm", disabled: cloudBusy, title: "Read Codex, Claude and Antigravity in Chrome and query cloud CLIs", onclick: () => refreshCloud() }, cloudBusy ? "Refreshing…" : "Refresh");
-  const head = h("div", { class: "links", style: "justify-content:space-between;align-items:center" },
-    h("h3", { style: "margin:0" }, "Cloud agents"), refresh);
-  if (!data || data.missing)
-    return h("div", { class: "card", id: "cloud-card" }, head,
-      h("p", { class: "meta" }, "No cloud snapshot yet; it is collected in the background, or run ", h("code", {}, "uv run aao collect cloud"), "."), msg);
-  const blocks = (data.providers || []).map(p => {
-    const counts = Object.entries(p.counts || {}).map(([k, v]) => `${v} ${k}`).join(", ") || "no sessions";
-    const tasks = p.tasks || [];
-    const hasRepo = tasks.some(t => t.repo), hasTime = tasks.some(t => t.updated_at);
-    const site = { antigravity: "Antigravity", claude: "claude.ai", codex: "chatgpt.com" }[p.provider];
-    const readWeb = site ? h("button", { class: "btn-sm", disabled: cloudBusy,
-      onclick: () => refreshCloud(p.provider) }, "Read " + site) : null;
-    return h("div", { class: "cloud-provider" },
-      h("div", { class: "links", style: "justify-content:space-between;align-items:center;margin-top:10px" },
-        h("b", {}, p.label), h("span", {}, p.error || !site ? statusBadge(p.status) : null, " ", h("span", { class: "meta" }, counts), " ", readWeb)),
-      site ? h("div", { class: "meta" }, p.web_read_at ? "Web list read " + fmtLocal(p.web_read_at) : "Web list unverified") : null,
-      p.error ? h("div", { class: "meta" }, p.error) : null,
-      tasks.length ? h("div", { class: "table-wrap" }, h("table", {},
-        h("tr", {}, ...["Session", "State", hasRepo ? "Repo" : null, hasTime ? "Updated" : null, ""].filter(t => t !== null).map(t => h("th", {}, t))),
-        tasks.map(t => h("tr", {},
-          h("td", { class: "wrap" }, t.url ? h("a", { href: t.url, target: "_blank", rel: "noopener" }, t.title || t.id) : (t.title || t.id)),
-          h("td", { class: "wrap" }, t.state, t.limit_reset ? h("div", { class: "meta" }, t.limit_reset) : null), hasRepo ? h("td", { class: "wrap" }, t.repo || "") : null,
-          hasTime ? h("td", { title: t.updated_at ? fmtLocal(t.updated_at) : "" }, fmtShort(t.updated_at)) : null,
-          h("td", {}, p.provider === "antigravity" ? h("a", { href: t.url, target: "_blank", rel: "noopener" }, "Open in browser") : openInHerdr(p.provider, t, msg)))))) : null);
-  });
-  return h("div", { class: "card", id: "cloud-card" }, head, msg,
-    h("div", { class: "meta" }, `Snapshot ${fmtLocal(data.collected_at)}`), ...blocks);
+function renderCloudTools(providers) {
+  return h("div", {},
+    h("div", {class:"cloud-tools"},
+      h("button", {class:"btn-sm", disabled:cloudBusy, onclick:() => refreshCloud()}, cloudBusy ? "Refreshing…" : "Refresh cloud"),
+      ...providers.map(p => h("span", {class:"meta"},
+        p.provider === "kiro" ? "Kiro" : h("button", {class:"btn-sm", disabled:cloudBusy, onclick:() => refreshCloud(p.provider)}, "Read " + p.provider),
+        " ", p.error || (p.web_read_at ? fmtLocal(p.web_read_at) : p.provider === "kiro" ? fmtLocal(cloudBundle.collected_at) : "unverified")))),
+    h("div", {class:"meta", role:"status"}, cloudNote));
 }
 function renderMachines(data) {
   const sec = $("#tab-machines");

@@ -460,6 +460,7 @@ SCRIPT = r"""async page => {
         const t = await threadArg();
         if (await busy()) return fail('the thread is still working; wait for it first');
         const before = await readThread();
+        if (page.url().split(/[?#]/)[0] !== t.url) return fail('the requested cloud thread did not open');
         await typePrompt(cfg.prompt);
         let sent = false;
         for (let i = 0; i < 40 && !(sent = (await readThread()).users > before.users || await busy()); i++) await wait(500);

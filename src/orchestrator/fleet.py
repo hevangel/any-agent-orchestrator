@@ -57,8 +57,22 @@ def list_agents(machine=None):
     return {"agents": rows, "errors": errors, "collected_at": _now().isoformat()}
 
 
+def running_agents(machine=None):
+    """The unified control list, retaining provider-qualified targets for cloud rows."""
+    from orchestrator import cloud_control
+
+    result = list_agents(machine) if machine != "cloud" else {"agents": [], "errors": {}}
+    if machine in (None, "", "cloud"):
+        result["agents"] = [*result["agents"], *cloud_control.rows()]
+    return result
+
+
 def read_agent_log(target, machine=None, lines=120, source="recent-unwrapped"):
     """Read recent output from a running herdr agent (falling back to pane read)."""
+    if machine == "cloud":
+        from orchestrator import cloud_control
+
+        return cloud_control.action(target, "read")
     m_arg = _machine_arg(machine)
     ok, data, err = drivers._herdr(m_arg, "agent", "read", target, "--source", source, "--lines", str(lines), timeout=20)
     if not ok:
@@ -68,6 +82,12 @@ def read_agent_log(target, machine=None, lines=120, source="recent-unwrapped"):
 
 def send_agent_input(target, text, machine=None, keys=False):
     """Send prompt text or keystrokes to a running herdr agent."""
+    if machine == "cloud":
+        from orchestrator import cloud_control
+
+        if keys:
+            return {"ok": False, "error": "Cloud sessions accept text prompts only"}
+        return cloud_control.action(target, "send", text)
     m_arg = _machine_arg(machine)
     if keys:
         parts = text.split() if isinstance(text, str) else list(text)
@@ -103,6 +123,10 @@ def send_agents_input(targets, text, keys=False):
 
 def stop_agent(target, machine=None, kill=False, workspace_id=None):
     """Stop or kill a running herdr agent (and optionally close its workspace)."""
+    if machine == "cloud":
+        from orchestrator import cloud_control
+
+        return cloud_control.action(target, "kill" if kill else "stop")
     m_arg = _machine_arg(machine)
     action = "kill" if kill else "stop"
     ok, _, err = drivers._herdr(m_arg, "agent", action, target, timeout=20)
@@ -169,12 +193,34 @@ def resolve_repo_cwd(repo, machine="local"):
 def launch_agent(agent, machine="local", cwd=None, repo=None, worktree_branch=None, account=None,
                  prompt=None, issue=None, permission=None, model=None, name=None):
     """Create a herdr workspace (and optional git worktree), start `agent`, and send initial prompt."""
+    cloud = machine == "cloud"
+    cloud_args = []
+    if cloud:
+        from orchestrator import cloud_control
+
+        if cwd or worktree_branch or account or model:
+            raise ValueError("Local checkout options, account and model overrides do not apply to cloud launch")
+        prompt = ((f"Work on GitHub issue {issue}.\n\n" if issue else "") + (prompt or "")).strip()
+        if not prompt:
+            raise ValueError("Cloud launch requires an initial prompt")
+        if agent not in ("kiro", "claude"):
+            return cloud_control.launch(agent, prompt, repo)
+        if repo and not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+            raise ValueError("Cloud repository must be owner/name")
+        if agent == "claude":
+            cwd = resolve_repo_cwd(repo, "local") if repo else None
+            if repo and (not cwd or not os.path.isdir(cwd)):
+                raise ValueError("Claude cloud requires a local checkout of the selected repository")
+            cloud_args = ["--cloud", prompt]
+        else:
+            cloud_args = ["chat", "--v3", "--cloud", *(["--repo", repo] if repo else [])]
+        machine = "local"
     meta = config.catalog().get(agent)
     if not meta or not meta.get("herdr_kind"):
         raise ValueError(f"{agent} has no herdr_kind in agents.json")
     host = machine or "local"
     m_arg = _machine_arg(host)
-    resolved_cwd = cwd or resolve_repo_cwd(repo, host)
+    resolved_cwd = cwd if cloud else cwd or resolve_repo_cwd(repo, host)
 
     selected = None
     if account == "auto":
@@ -210,14 +256,14 @@ def launch_agent(agent, machine="local", cwd=None, repo=None, worktree_branch=No
     if not pane:
         raise RuntimeError("herdr workspace response has no root_pane")
 
-    cli_args = extra + drivers.permission_args(agent, permission) + drivers.model_args(agent, model)
+    cli_args = cloud_args or extra + drivers.permission_args(agent, permission) + drivers.model_args(agent, model)
     trust = config.Settings().get("AAO_TRUST_FOLDERS", "1") != "0"
     launched_name, err, _, _ = drivers.start_interactive(agent, m_arg, pane, cli_args, name=label, trust_folders=trust)
     if err:
         raise RuntimeError(err)
 
-    full_prompt = (prompt or "").strip()
-    if issue:
+    full_prompt = "" if cloud and agent == "claude" else (prompt or "").strip()
+    if issue and not cloud:
         issue_prefix = f"Work on GitHub issue {issue}."
         full_prompt = f"{issue_prefix}\n\n{full_prompt}".strip()
     if full_prompt:
@@ -227,7 +273,7 @@ def launch_agent(agent, machine="local", cwd=None, repo=None, worktree_branch=No
 
     return {
         "ok": True,
-        "machine": host,
+        "machine": "cloud" if cloud else host,
         "agent": agent,
         "agent_name": launched_name,
         "workspace_id": ws_id,
@@ -327,10 +373,19 @@ def open_cloud_session(provider, session_id, title=None, url=None):
     if not session_id and provider != "codex":
         raise ValueError("a session id is required")
     trust = config.Settings().get("AAO_TRUST_FOLDERS", "1") != "0"
-    cli, args = cloud_open_command(provider, session_id, url, trust_folders=trust)
-    binary = config.catalog()[cli]["binary"]
-    command = " ".join([binary, *(_quote(a) for a in args)])
-    name = cloud_agent_name(provider, session_id)
+    console = provider in ("antigravity", "codex") and bool(session_id)
+    if console:
+        from orchestrator import cloud_control
+        from orchestrator.state import ROOT
+
+        target = f"{provider}:{session_id}"
+        cloud_control.split_target(target)
+        command = f"uv run --project {_quote(str(ROOT))} aao agents console {target}"
+    else:
+        cli, args = cloud_open_command(provider, session_id, url, trust_folders=trust)
+        binary = config.catalog()[cli]["binary"]
+        command = " ".join([binary, *(_quote(a) for a in args)])
+    name = None if console else cloud_agent_name(provider, session_id)
     existing = _live_named_agent(name)
     if existing:
         return _reused_cloud_session(existing, command)
@@ -366,7 +421,7 @@ def open_cloud_session(provider, session_id, title=None, url=None):
         _close_created_tab(tab_id)
         raise RuntimeError("herdr did not return a pane for the new tab")
     try:
-        if provider == "codex":
+        if console or provider == "codex":
             # the cloud task browser is not an agent herdr can detect: run it as a plain command
             ok, _, err = drivers._herdr(None, "pane", "run", pane, command, timeout=30)
             if not ok:
@@ -493,6 +548,10 @@ def create_schedule(prompt, targets, interval_minutes=None, cron=None, only_when
     if not prompt:
         raise ValueError("a prompt is required")
     targets = _normalize_targets(targets)
+    for item in targets:
+        if item["machine"] == "cloud":
+            from orchestrator import cloud_control
+            cloud_control.split_target(item["target"])
     if not targets:
         raise ValueError("select at least one running agent")
     cron = (cron or "").strip() or None
@@ -554,6 +613,11 @@ def _agent_statuses(machines_needed):
     """{(machine, name-or-pane): status} for the running agents on the given machines."""
     statuses = {}
     for machine in sorted(machines_needed):
+        if machine == "cloud":
+            # Never rely on a stale saved sidebar for an idle-only dispatch.
+            for t in machines.cloud_kiro()[0]:
+                statuses[("cloud", "kiro:" + t["id"])] = t["state"]
+            continue
         for a in list_agents(machine).get("agents") or []:
             for key in (a.get("name"), a.get("pane_id")):
                 if key:
@@ -572,12 +636,17 @@ def _execute_schedule(s):
                            "delete it and schedule a prompt into running agents instead")
         return {"ok": False, "error": s["last_error"], "results": [], "schedule": s}
     idle_only = bool(s.get("only_when_idle"))
-    statuses = _agent_statuses({t["machine"] for t in s["targets"]}) if idle_only else {}
+    needed = {t["machine"] for t in s["targets"]
+              if t["machine"] != "cloud" or t["target"].startswith("kiro:")}
+    statuses = _agent_statuses(needed) if idle_only else {}
     results = []
     for t in s["targets"]:
         row = {"machine": t["machine"], "target": t["target"]}
         if idle_only:
             status = statuses.get((t["machine"], t["target"]))
+            if status is None and t["machine"] == "cloud":
+                from orchestrator import cloud_control
+                status = cloud_control.idle_state(t["target"])
             if status is None:
                 results.append({**row, "ok": False, "skipped": False, "error": "agent is not running"})
                 continue

@@ -248,8 +248,10 @@ def render_agents_renderables(live_agents=None, schedules=None, cloud=None):
     out = []
     live = live_agents or {}
     live_list = live.get("agents") or []
-    live_tbl = Table(title=f"Running herdr agents (live · {len(live_list)} active)  [l: launch, a: control]", expand=True, border_style="dim")
-    for col in ("Machine", "Name", "Agent", "Status", "Dir", "Title"):
+    from orchestrator.cloud_control import rows
+    hosted = rows(cloud or {})
+    live_tbl = Table(title=f"Running Agents ({len(live_list) + len(hosted)})  [l: launch, a: control]", expand=True, border_style="dim")
+    for col in ("Machine", "Name", "Agent", "Status", "Dir/Repo", "Title"):
         live_tbl.add_column(col)
     for a in live_list:
         live_tbl.add_row(
@@ -257,8 +259,18 @@ def render_agents_renderables(live_agents=None, schedules=None, cloud=None):
             str(a.get("agent") or ""), str(a.get("status") or ""),
             str(a.get("cwd") or ""), str(a.get("title") or ""),
         )
-    if not live_list:
+    for a in hosted:
+        name = Text(a["session"])
+        if a["url"]:
+            name.stylize("link " + a["url"])
+        live_tbl.add_row("cloud", name, a["agent"], Text(a["status"] + " " + (a["limit_reset"] or "")),
+                         Text(a["cwd"] or ""), "")
+    if not live_list and not hosted:
         live_tbl.add_row("—", "no live agents", "", "", "", "")
+    details = [f"{p['provider']}: {p.get('error') or p.get('web_read_at')}"
+               for p in (cloud or {}).get("providers", []) if p.get("error") or p.get("web_read_at")]
+    if details:
+        live_tbl.caption = Text("Web lists: " + " | ".join(details))
     out.append(live_tbl)
     if live.get("errors"):
         out.append(Text.from_markup("[red]Live query errors:[/] " + "; ".join(f"{escape(k)}: {escape(str(v))}" for k, v in live["errors"].items())))
@@ -280,28 +292,8 @@ def render_agents_renderables(live_agents=None, schedules=None, cloud=None):
         )
     if not sched_list:
         sched_tbl.add_row("—", "no scheduled prompts", "", "", "", "", "")
-    out.extend([Text(""), render_cloud_table(cloud), Text(""), sched_tbl])
+    out.extend([Text(""), sched_tbl])
     return out
-
-
-def render_cloud_table(cloud):
-    """Cloud agent sessions (Codex cloud, Claude Code cloud, Kiro cloud) from state/cloud.json."""
-    tbl = Table(title="Cloud agents", expand=True, border_style="dim")
-    for col in ("Provider", "Session", "State", "Repo", "Updated"):
-        tbl.add_column(col)
-    providers = (cloud or {}).get("providers") or []
-    for p in providers:
-        tasks = p.get("tasks") or []
-        if p.get("web_read_at"):
-            tbl.add_row(str(p["label"]), "Web read " + str(p["web_read_at"]), "", "", "")
-        if not tasks:
-            tbl.add_row(str(p.get("label")), escape(str(p.get("error") or "no sessions")), "", "", "")
-        for t in tasks:
-            tbl.add_row(str(p.get("label")), escape(str(t.get("title") or t.get("id") or "")), escape(" ".join(filter(None, (t.get("state"), t.get("limit_reset"))))),
-                        str(t.get("repo") or ""), str(t.get("updated_at") or "")[:16].replace("T", " "))
-    if not providers:
-        tbl.add_row("—", "no cloud snapshot yet (uv run aao collect cloud)", "", "", "")
-    return tbl
 
 
 def render_machines_renderables(data):
@@ -501,11 +493,13 @@ class LaunchModal(_ModalBase):
 
     def compose(self) -> ComposeResult:
         ms = [(m, m) for m in (self.options.get("machines") or ["local"])]
+        ms.append(("cloud", "cloud"))
         ags = [(f"{a['id']} ({a['name']})", a["id"]) for a in (self.options.get("agents") or [])]
+        self.local_agents = ags
         rps = [("(custom / none)", ""), *[(f"{r['repo']} [{r['project_id']}]", r["repo"]) for r in (self.options.get("repos") or [])]]
         accts = [("(default)", ""), ("auto (best quota)", "auto"), *[(f"{a['id']} ({a['agent']})", a["id"]) for a in (self.options.get("accounts") or [])]]
         with VerticalScroll(classes="modal-box"):
-            yield Label("[bold]Launch new agent into herdr[/]")
+            yield Label("[bold]Launch new agent[/]")
             yield Select(ms, value="local", id="l-machine")
             yield Select(ags, value=ags[0][1] if ags else Select.BLANK, id="l-agent")
             yield Select(rps, value="", id="l-repo")
@@ -519,19 +513,34 @@ class LaunchModal(_ModalBase):
                 yield Button("Launch", variant="primary", id="l-go")
                 yield Button("Close", id="l-close")
 
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id not in ("l-machine", "l-agent"):
+            return
+        cloud = self.query_one("#l-machine", Select).value == "cloud"
+        agent = self.query_one("#l-agent", Select)
+        if event.select.id == "l-machine":
+            choices = [(x, x) for x in ("claude", "codex", "kiro", "antigravity")] if cloud else self.local_agents
+            agent.set_options(choices)
+            if choices:
+                agent.value = choices[0][1]
+            for field in ("l-cwd", "l-branch", "l-account"):
+                self.query_one("#" + field).display = not cloud
+        self.query_one("#l-repo").display = not cloud or agent.value in ("claude", "kiro")
+
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "l-close":
             self.dismiss(False)
             return
         if event.button.id == "l-go":
             try:
+                cloud = self.query_one("#l-machine", Select).value == "cloud"
                 res = fleet.launch_agent(
                     agent=self.query_one("#l-agent", Select).value,
                     machine=self.query_one("#l-machine", Select).value or "local",
-                    repo=self.query_one("#l-repo", Select).value or None,
-                    cwd=self.query_one("#l-cwd", Input).value.strip() or None,
-                    worktree_branch=self.query_one("#l-branch", Input).value.strip() or None,
-                    account=self.query_one("#l-account", Select).value or None,
+                    repo=self.query_one("#l-repo", Select).value or None if self.query_one("#l-repo").display else None,
+                    cwd=None if cloud else self.query_one("#l-cwd", Input).value.strip() or None,
+                    worktree_branch=None if cloud else self.query_one("#l-branch", Input).value.strip() or None,
+                    account=None if cloud else self.query_one("#l-account", Select).value or None,
                     issue=self.query_one("#l-issue", Input).value.strip() or None,
                     prompt=self.query_one("#l-prompt", Input).value.strip() or None,
                 )
@@ -546,11 +555,11 @@ class AgentControlModal(_ModalBase):
         self.live_agents = live_agents or []
 
     def compose(self) -> ComposeResult:
-        choices = [(f"{a.get('machine')}: {a.get('name') or a.get('pane_id')} [{a.get('status')}]",
+        choices = [(f"{a.get('machine')}: {a.get('session') or a.get('name') or a.get('pane_id')} [{a.get('status')}]",
                     f"{a.get('machine')}\0{a.get('name') or a.get('pane_id')}\0{a.get('workspace_id') or ''}")
                    for a in self.live_agents]
         with VerticalScroll(classes="modal-box"):
-            yield Label("[bold]Control running herdr agents[/] [dim](toggle multiple for Send prompt)[/]")
+            yield Label("[bold]Control running agents[/] [dim](toggle multiple for Send prompt)[/]")
             yield SelectionList(*[(lbl, val) for lbl, val in choices], id="c-multi")
             yield Select(choices or [("No running agents", "")], value=choices[0][1] if choices else "", id="c-target")
             yield Input(placeholder="Prompt to send (to checked agents, or selected agent)", id="c-input")
@@ -581,7 +590,7 @@ class AgentControlModal(_ModalBase):
             return
         if bid == "c-read":
             res = fleet.read_agent_log(t, machine=m, lines=80)
-            self.query_one("#c-log", Static).update(res["text"] if res["ok"] else (res["error"] or "read failed"))
+            self.query_one("#c-log", Static).update(Text(res["text"] if res["ok"] else (res["error"] or "read failed")))
         elif bid == "c-send":
             txt = self.query_one("#c-input", Input).value
             checked = self.query_one("#c-multi", SelectionList).selected
@@ -604,7 +613,7 @@ class ScheduleModal(_ModalBase):
         self.live_agents = live_agents or []
 
     def compose(self) -> ComposeResult:
-        choices = [(f"{a.get('machine')}: {a.get('name') or a.get('pane_id')} [{a.get('status')}]",
+        choices = [(f"{a.get('machine')}: {a.get('session') or a.get('name') or a.get('pane_id')} [{a.get('status')}]",
                     f"{a.get('machine')}\0{a.get('name') or a.get('pane_id')}")
                    for a in self.live_agents]
         with VerticalScroll(classes="modal-box"):
@@ -698,13 +707,6 @@ class CloudOpenModal(_ModalBase):
             return
         provider, session_id, title, url = (raw.split("\0", 3) + ["", "", "", ""])[:4]
         try:
-            if provider == "antigravity":
-                import webbrowser
-                from orchestrator.web_antigravity import _conversation_url
-
-                opened = webbrowser.open(_conversation_url("c/" + session_id))
-                self.query_one("#o-msg", Static).update("Opened in browser" if opened else "Browser unavailable")
-                return
             res = fleet.open_cloud_session(provider, session_id, title=title or None, url=url or None)
             if res.get("reused"):
                 self.query_one("#o-msg", Static).update(
@@ -812,10 +814,10 @@ class DashboardTUI(App):
         self.push_screen(LaunchModal(fleet.launch_options()), lambda _: self.reload_views())
 
     def action_agent_control_modal(self) -> None:
-        self.push_screen(AgentControlModal(fleet.list_agents().get("agents")), lambda _: self.reload_views())
+        self.push_screen(AgentControlModal(fleet.running_agents().get("agents")), lambda _: self.reload_views())
 
     def action_schedule_modal(self) -> None:
-        self.push_screen(ScheduleModal(fleet.list_agents().get("agents")), lambda _: self.reload_views())
+        self.push_screen(ScheduleModal(fleet.running_agents().get("agents")), lambda _: self.reload_views())
 
     def action_cloud_open_modal(self) -> None:
         bundle = load_snapshot_bundle(include_live=False)

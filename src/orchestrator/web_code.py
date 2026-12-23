@@ -301,6 +301,7 @@ SCRIPT = r"""async page => {
       }
       case 'send': {
         await goto(cfg.url);
+        if (page.url().split(/[?#]/)[0] !== cfg.url.split(/[?#]/)[0]) return fail('the requested session did not open');
         if (await working()) return fail('the session is still working on a turn; wait for it first', await info());
         // the "limit reached" banner can be left over from an earlier turn: report it, do not trust it
         const s = await sendPrompt(cfg.prompt);

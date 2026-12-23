@@ -24,13 +24,14 @@ def test_detail_pass_only_updates_failed_claude_sessions(monkeypatch):
     monkeypatch.setattr(web, "release", lambda target: None)
 
     def scan(target, script, **kwargs):
-        assert "https://claude.ai/code/session_a" in script and "session_b" not in script
-        return {"errors": {"session_a": "5-hour limit reached\nResets at 3:45 PM",
+        assert "https://claude.ai/code/session_a" in script and "session_b" in script
+        return {"repos": {"session_b": "acme/repo"}, "errors": {"session_b": "Weekly limit reached", "session_a": "5-hour limit reached\nResets at 3:45 PM",
                            "session_c": "Could not connect"}}
 
     monkeypatch.setattr(web, "run_script", scan)
     cloud_limits.inspect_sessions("claude", tasks)
     assert [t["state"] for t in tasks] == ["5-hour limit reached", "unread response", "failed"]
+    assert tasks[1]["repo"] == "acme/repo"
     assert tasks[0]["limit_reset"] == "Resets at 3:45 PM"
 
 

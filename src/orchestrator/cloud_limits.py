@@ -39,7 +39,7 @@ def apply_limit(task, source):
 # Only provider error/status elements. Never treat a user prompt or assistant reply as a banner.
 _SCAN = r"""async page => {
   const {urls, claude} = __CONFIG__;
-  const result = {};
+  const result = {}, repos = {};
   const tab = await (__QUIET_TAB__)(page);
   try {
     for (const [id, url] of urls) {
@@ -49,6 +49,20 @@ _SCAN = r"""async page => {
           '[role=alert], [data-testid*="error-message"], [data-testid*="quota-limit"], [data-testid*="usage-limit"]';
         const errors = tab.locator(selector).filter({visible:true})
           .filter({hasText:/limit|quota|credits|too many requests/i});
+        if (claude) {
+          const grip = tab.locator('[data-rail-grip][aria-label="Reorder Environment"]').first();
+          await grip.waitFor({state:"attached",timeout:6000}).catch(()=>{});
+          if (await grip.count() && tab.url().split(/[?#]/)[0] === url) {
+            repos[id] = await grip.evaluate(g => {
+              let env = g;
+              while (env.parentElement && env.parentElement.querySelectorAll('[data-rail-grip]').length === 1) env = env.parentElement;
+              const branch = env.querySelector('button[aria-haspopup=menu][aria-label]')?.ariaLabel;
+              return [...new Set([...env.querySelectorAll("span")].filter(e => !e.childElementCount && !e.closest('[hidden],[aria-hidden=true]'))
+                .map(e=>e.textContent.trim()).filter(s=>/^[\w.-]+\/[\w.-]+$/.test(s) && !s.startsWith("claude/") && !branch?.startsWith(s)))].join(", ");
+            });
+          }
+          if (!__FAILED__.includes(id)) continue;
+        }
         await errors.first().waitFor({timeout:4500}).catch(() => {});
         const here = tab.url().split(/[?#]/)[0];
         if (here !== url) continue;
@@ -61,7 +75,7 @@ _SCAN = r"""async page => {
         });
       } catch {} // Keep the provider state when one page is unavailable.
     }
-    return {ok:true, errors:result};
+    return {ok:true, errors:result, repos};
   } finally { await tab.close(); }
 }"""
 
@@ -77,19 +91,23 @@ def inspect_sessions(provider, tasks):
     from orchestrator import web
 
     target, prefix = _SITES[provider]
-    candidates = [t for t in tasks if t["state"] in {"something went wrong", "error", "failed", "idle", "unknown"}
-                  and (provider != "claude" or t["state"] not in {"idle", "unknown"})
+    candidates = [t for t in tasks if (provider == "claude" or t["state"] in {"idle", "unknown", "failed", "error"})
                   and re.fullmatch(r"[A-Za-z0-9_-]+", t.get("id") or "")]
+    failed = [t["id"] for t in candidates if t["state"] in {"something went wrong", "failed", "error"}]
     if not candidates:
         return
     config = {"urls": [(t["id"], prefix + t["id"]) for t in candidates], "claude": provider == "claude"}
-    script = web.quiet_tab(_SCAN.replace("__CONFIG__", json.dumps(config)))
+    script = web.quiet_tab(_SCAN.replace("__CONFIG__", json.dumps(config)).replace("__FAILED__", json.dumps(failed)))
     ok, _, _ = web.open_target(target)
     if not ok:
         return
     try:
         result = web.run_script(target, script, timeout_s=30 + 18 * len(candidates))
         for task in candidates:
-            apply_limit(task, {"error": (result.get("errors") or {}).get(task["id"])})
+            repo = (result.get("repos") or {}).get(task["id"])
+            if repo:
+                task["repo"] = repo
+            if provider != "claude" or task["id"] in failed:
+                apply_limit(task, {"error": (result.get("errors") or {}).get(task["id"])})
     finally:
         web.release(target)

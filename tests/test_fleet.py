@@ -213,7 +213,7 @@ def test_cli_agents_and_schedules_and_tui_machines(tmp_path, monkeypatch, capsys
     assert listed[0]["enabled"] is False
 
     agents_renderables = tui.render_agents_renderables(live_agents=fleet.list_agents(), schedules=listed)
-    assert len(agents_renderables) == 5   # live, spacer, cloud, spacer, schedules
+    assert len(agents_renderables) == 3   # Running Agents, spacer, schedules
     machines_renderables = tui.render_machines_renderables({"missing": True})
     assert len(machines_renderables) == 1
 

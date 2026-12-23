@@ -101,15 +101,22 @@ def sessions(settings=None):
           const rows = page.getByTestId("conversation-row-sidebar");
           await rows.first().waitFor({timeout: 15000}).catch(() => {});
           if (!await rows.count()) return {ok:false, error:"No Antigravity conversation rows visible"};
-          return {ok:true, rows:await rows.evaluateAll(items => items.map(row => ({
-            id: row.dataset.cascadeId, title: row.querySelector("a")?.getAttribute("aria-label")
-          })))};
+          return {ok:true, rows:await page.evaluate(() => {
+            const items = [];
+            let repo = null;
+            for (const row of document.querySelectorAll('[data-testid="section-header"], [data-testid="project-header-label"], [data-testid="conversation-row-sidebar"]')) {
+              if (row.dataset.testid === 'section-header') repo = null;
+              else if (row.dataset.testid === 'project-header-label') repo = row.innerText.split('\n')[0].trim();
+              else items.push({id:row.dataset.cascadeId, title:row.querySelector("a")?.getAttribute("aria-label"), repo});
+            }
+            return items;
+          })};
         }""", timeout_s=60)
     finally:
         web.release(TARGET, settings=settings)
 
 
-def ask(prompt, *, expect=None, timeout_s=120, settings=None, screenshot_path=None, chat=None):
+def ask(prompt, *, expect=None, timeout_s=120, settings=None, screenshot_path=None, chat=None, submit_only=False):
     if not prompt.strip():
         raise ValueError("Antigravity Web requires a non-empty --prompt")
     if timeout_s <= 0:
@@ -127,6 +134,8 @@ def ask(prompt, *, expect=None, timeout_s=120, settings=None, screenshot_path=No
         submitted = web.run_script(TARGET, SUBMIT.replace("__CFG__", json.dumps(cfg)), timeout_s=100)
         if not submitted.get("ok"):
             return {"target": TARGET, "ok": False, **submitted}
+        if submit_only:
+            return submitted
         url = submitted["url"]
         chat_id = url.split("#", 1)[0].split("?", 1)[0].rstrip("/").rsplit("/", 1)[-1]
         cfg = {"chat": chat_id if chat is not None else None, "prompt": prompt,
