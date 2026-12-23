@@ -271,9 +271,24 @@ def refresh_codex_cloud(listing=None):
         listing = web_codex.session("threads", timeout_s=120)
     if not listing.get("ok"):
         return {"ok": False, "error": listing.get("reason") or listing.get("error") or "could not read chatgpt.com Codex"}
+    if not any(t.get("runsOn") for t in listing.get("threads") or []):
+        return {"ok": False, "error": "No Codex thread environments visible. Cloud list unverified."}
     tasks = normalize_codex_web(listing)
     write_json(STATE_DIR / CODEX_CLOUD_FILE, {"read_at": datetime.now(timezone.utc).isoformat(), "tasks": tasks})
     return {"ok": True, "tasks": tasks}
+
+
+def refresh_cloud_web():
+    """Read both saved browser profiles independently, keeping previous data on failure."""
+    errors = []
+    for label, read in (("Codex", refresh_codex_cloud), ("Claude", refresh_claude_cloud)):
+        try:
+            result = read()
+            if not result.get("ok"):
+                errors.append(f"{label}: {result.get('error')}")
+        except Exception as exc:
+            errors.append(f"{label}: {exc}")
+    return {"ok": not errors, "error": " · ".join(errors)}
 
 
 CLOUD_PROVIDERS = {
@@ -292,16 +307,20 @@ CLOUD_PROVIDERS = {
 def collect_cloud(enabled=None):
     from concurrent.futures import ThreadPoolExecutor
 
+    from orchestrator.state import STATE_DIR, read_json
+
+    web_files = {"claude": CLAUDE_CLOUD_FILE, "codex": CODEX_CLOUD_FILE}
     chosen = [(p, v) for p, v in CLOUD_PROVIDERS.items() if enabled is None or p in enabled]
     with ThreadPoolExecutor(max_workers=max(1, len(chosen))) as pool:
         answers = list(pool.map(lambda item: item[1][1](), chosen))
     machines = []
     for (provider, (label, _, dispatch)), (tasks, error) in zip(chosen, answers):
+        cache = read_json(STATE_DIR / web_files[provider]) if provider in web_files else None
         counts = {}
         for task in tasks:
             counts[task["state"]] = counts.get(task["state"], 0) + 1
         machines.append({"id": f"cloud:{provider}", "label": label, "class": "cloud", "provider": provider,
-                         "dispatch": dispatch, "tasks": tasks, "error": error, "counts": counts,
+                         "web_read_at": (cache or {}).get("read_at"), "dispatch": dispatch, "tasks": tasks, "error": error, "counts": counts,
                          "status": "online" if error is None else "unavailable"})
     return machines
 

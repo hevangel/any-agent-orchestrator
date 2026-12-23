@@ -46,6 +46,10 @@ nav button[aria-selected="true"] { color: var(--ink); border-color: var(--ink-2)
 main { max-width: 1280px; margin: 0 auto; padding: 0 16px 48px; }
 section[hidden] { display: none; }
 .meta { color: var(--muted); font-size: 12px; }
+.agent-tools { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:12px; align-items:start }
+.agent-tools > div { min-width:0 }
+.agent-controls { display:grid; gap:12px; grid-template-columns:minmax(0,1fr) }
+@media(max-width:1000px){ .agent-tools { grid-template-columns:minmax(0,1fr) } }
 .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 .host-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); }
 .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 14px 16px; min-width: 0; }
@@ -673,7 +677,7 @@ function renderAgents(data, { force = false } = {}) {
   fill(sec,
     h("p", { class: "meta" }, "Live ", h("code", {}, "herdr"), " agents across local and SSH machines, interactive launching with ", h("code", {}, "workspace/project-location.json"), " checkouts, and prompts sent into running agents now or on a schedule."),
     renderLiveAgentsCard(),
-    h("div", { class: "grid" }, renderLaunchCard(), renderCloudCard(), renderSchedulesCard()));
+    h("div", { class: "agent-tools" }, h("div", { class: "agent-controls" }, renderLaunchCard(), renderSchedulesCard()), renderCloudCard()));
 }
 /* Cloud agents: sessions hosted by the AI labs (state/cloud.json, refreshed every 2 min). */
 let cloudBundle = null;
@@ -697,14 +701,27 @@ function openInHerdr(provider, t, msg) {
   } }, "Open in herdr");
   return btn;
 }
+let cloudBusy = false, cloudNote = "";
+async function refreshCloud(provider = "") {
+  if (cloudBusy) return;
+  cloudBusy = true;
+  cloudNote = "Reading cloud sessions in Chrome…";
+  renderCloud(cloudBundle);
+  try {
+    const res = await postJson("/api/cloud/" + (provider ? provider + "-" : "") + "refresh", {});
+    cloudNote = res.ok ? "" : "Refresh incomplete. " + res.error;
+    renderCloud(await api("cloud"));
+  } catch (err) {
+    cloudNote = "Refresh failed. " + err.message;
+  } finally {
+    cloudBusy = false;
+    renderCloud(cloudBundle);
+  }
+}
 function renderCloudCard() {
   const data = cloudBundle;
-  const msg = h("div", { class: "meta", style: "margin-top:6px" });
-  const refresh = h("button", { class: "btn-sm", onclick: async () => {
-    refresh.disabled = true; msg.textContent = "Reading cloud sessions…";
-    await fetch("/api/refresh?what=cloud", { method: "POST" });
-    setTimeout(async () => { renderCloud(await api("cloud")); }, 6000);
-  } }, "Refresh");
+  const msg = h("div", { class: "meta", role: "status" }, cloudNote);
+  const refresh = h("button", { class: "btn-sm", disabled: cloudBusy, title: "Read Codex and Claude in Chrome and query cloud CLIs", onclick: () => refreshCloud() }, cloudBusy ? "Refreshing…" : "Refresh");
   const head = h("div", { class: "links", style: "justify-content:space-between;align-items:center" },
     h("h3", { style: "margin:0" }, "Cloud agents"), refresh);
   if (!data || data.missing)
@@ -712,22 +729,15 @@ function renderCloudCard() {
       h("p", { class: "meta" }, "No cloud snapshot yet; it is collected in the background, or run ", h("code", {}, "uv run aao collect cloud"), "."), msg);
   const blocks = (data.providers || []).map(p => {
     const counts = Object.entries(p.counts || {}).map(([k, v]) => `${v} ${k}`).join(", ") || "no sessions";
-    const tasks = (p.tasks || []).slice(0, 8);
+    const tasks = p.tasks || [];
     const hasRepo = tasks.some(t => t.repo), hasTime = tasks.some(t => t.updated_at);
-    const readClaude = p.provider === "claude" ? h("button", { class: "btn-sm", title: "Opens your saved claude.ai login in Chrome and reads the Claude Code session list", onclick: async ev => {
-      ev.currentTarget.disabled = true; msg.textContent = "Reading claude.ai/code (opens Chrome)…";
-      const res = await postJson("/api/cloud/claude-refresh", {});
-      msg.textContent = res.ok ? `Read ${res.tasks.length} Claude Code cloud session(s).` : `Error: ${res.error}`;
-      renderCloud(await api("cloud"));
-    } }, "Read claude.ai") : p.provider === "codex" ? h("button", { class: "btn-sm", title: "Opens your saved chatgpt.com login in Chrome and reads the Codex cloud threads (codex cloud list only shows legacy tasks)", onclick: async ev => {
-      ev.currentTarget.disabled = true; msg.textContent = "Reading chatgpt.com Codex (opens Chrome)…";
-      const res = await postJson("/api/cloud/codex-refresh", {});
-      msg.textContent = res.ok ? `Read ${res.tasks.length} Codex cloud thread(s).` : `Error: ${res.error}`;
-      renderCloud(await api("cloud"));
-    } }, "Read chatgpt.com") : null;
+    const site = { claude: "claude.ai", codex: "chatgpt.com" }[p.provider];
+    const readWeb = site ? h("button", { class: "btn-sm", disabled: cloudBusy,
+      onclick: () => refreshCloud(p.provider) }, "Read " + site) : null;
     return h("div", { class: "cloud-provider" },
       h("div", { class: "links", style: "justify-content:space-between;align-items:center;margin-top:10px" },
-        h("b", {}, p.label), h("span", {}, statusBadge(p.status), " ", h("span", { class: "meta" }, counts), " ", readClaude)),
+        h("b", {}, p.label), h("span", {}, p.error || !site ? statusBadge(p.status) : null, " ", h("span", { class: "meta" }, counts), " ", readWeb)),
+      site ? h("div", { class: "meta" }, p.web_read_at ? "Web list read " + fmtLocal(p.web_read_at) : "Web list unverified") : null,
       p.error ? h("div", { class: "meta" }, p.error) : null,
       tasks.length ? h("div", { class: "table-wrap" }, h("table", {},
         h("tr", {}, ...["Session", "State", hasRepo ? "Repo" : null, hasTime ? "Updated" : null, ""].filter(t => t !== null).map(t => h("th", {}, t))),
@@ -737,8 +747,8 @@ function renderCloudCard() {
           hasTime ? h("td", { title: t.updated_at ? fmtLocal(t.updated_at) : "" }, fmtShort(t.updated_at)) : null,
           h("td", {}, openInHerdr(p.provider, t, msg)))))) : null);
   });
-  return h("div", { class: "card", id: "cloud-card" }, head,
-    h("div", { class: "meta" }, `Updated ${fmtLocal(data.collected_at)}`), ...blocks, msg);
+  return h("div", { class: "card", id: "cloud-card" }, head, msg,
+    h("div", { class: "meta" }, `Snapshot ${fmtLocal(data.collected_at)}`), ...blocks);
 }
 function renderMachines(data) {
   const sec = $("#tab-machines");
@@ -1234,12 +1244,13 @@ $("#refresh").addEventListener("click", async () => {
   btn.textContent = "Refreshing…";
   $("#updated").textContent = collector ? `Refreshing ${collector}…` : "Refreshing…";
   try {
+    if (collector === "cloud") { await refreshCloud(); await load(); return; }
     const tasks = [load()];
     if (collector) tasks.push(fetch(`/api/refresh?what=${encodeURIComponent(collector)}`, { method: "POST" }));
     await Promise.all(tasks);
   } finally {
     setTimeout(() => { btn.disabled = false; btn.textContent = "Refresh"; }, 1500);
-    if (collector) setTimeout(load, 8000);
+    if (collector && collector !== "cloud") setTimeout(load, 8000);
   }
 });
 $("#theme").addEventListener("click", () => {

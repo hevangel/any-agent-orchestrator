@@ -86,6 +86,7 @@ def test_codex_cloud_merges_cli_tasks_and_cached_threads(tmp_path, monkeypatch):
     # a failed web read leaves the cache alone; a failed CLI still shows the cached threads
     assert machines.refresh_codex_cloud({"ok": False, "reason": "login page"}) == {"ok": False, "error": "login page"}
     monkeypatch.setattr(machines, "_run", lambda *a, **k: (False, "", "codex: not found"))
+    assert not machines.refresh_codex_cloud({"ok": True, "threads": []})["ok"]
     assert [t["id"] for t in machines.cloud_codex()[0]] == ["t1"]
 
 
@@ -134,3 +135,10 @@ def test_collect_ssh_reads_herdr_only_when_supported(monkeypatch):
     with_herdr = machines.collect_ssh({"label": "oc1", "target": "oc1.hevangel.com",
                                        "herdr_label": "oc1.hevangel.com", "herdr_supported": True})
     assert with_herdr["herdr_supported"] is True and asked == ["oc1.hevangel.com"]
+
+
+def test_claude_status_before_environment():
+    from orchestrator import web_code
+
+    for status in ("Something went wrong", "Unread response"):
+        assert web_code.where({"detail": status + " · Cloud · Merged"})["runs_on"] == "cloud"

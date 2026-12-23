@@ -362,7 +362,7 @@ def where(item):
     parts = [p for p in parts if not any(w in p for w in PR_WORDS)]
     connection = next((p for p in parts if p in CONNECTION_WORDS), None)
     rest = [p for p in parts if p not in CONNECTION_WORDS]
-    if (rest and rest[0] == "Cloud") or (item.get("env") == "cloud" and not connection):
+    if ("Cloud" in rest) or (item.get("env") == "cloud" and not connection):
         return {"runs_on": "cloud", "machine": None, "connection": None}
     if rest or connection or item.get("env") == "bridge":
         machine = rest[0] if rest and rest[0] != "Remote Control" else None

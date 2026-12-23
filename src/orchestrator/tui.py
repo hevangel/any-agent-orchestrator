@@ -292,6 +292,8 @@ def render_cloud_table(cloud):
     providers = (cloud or {}).get("providers") or []
     for p in providers:
         tasks = p.get("tasks") or []
+        if p.get("web_read_at"):
+            tbl.add_row(str(p["label"]), "Web read " + str(p["web_read_at"]), "", "", "")
         if not tasks:
             tbl.add_row(str(p.get("label")), escape(str(p.get("error") or "no sessions")), "", "", "")
         for t in tasks[:6]:
@@ -842,7 +844,7 @@ class DashboardTUI(App):
             except Exception as exc:  # a browser failure must not kill the TUI
                 res = {"ok": False, "error": str(exc)}
             notes.append(f"{label}: {len(res['tasks'])} cloud" if res.get("ok") else f"{label}: {res.get('error')}")
-        server.run_collector("cloud")
+        server.run_collector("cloud", blocking=True)
         if not self._stop_event.is_set():
             self.call_from_thread(self.query_one("#status-bar", Static).update, " · ".join(notes))
             self.call_from_thread(self.reload_views)

@@ -141,9 +141,11 @@ SCRIPT = r"""async page => {
       const label = el.querySelector(r.rowLabel) || a;
       const copy = label.cloneNode(true);
       copy.querySelectorAll(r.rowMeta).forEach(e => e.remove());
-      const status = glyphless((el.querySelector(r.rowStatus) || {}).textContent);
+      const meta = [...label.querySelectorAll(r.rowMeta)].map(e => glyphless(e.textContent)).filter(Boolean);
+      const status = glyphless((el.querySelector(r.rowStatus) || {}).textContent)
+        || (meta.length > 1 && /^Cloud(?: ·|$)/.test(meta.at(-1)) ? meta[0] : '');
       // detail, e.g. "Cloud \u00B7 Merged \u00B7 2 pull requests" or "sidonia \u00B7 Connected"
-      const detail = [...label.querySelectorAll(r.rowMeta)].map(e => glyphless(e.textContent)).filter(t => t && t !== status).join(' \u00B7 ');
+      const detail = meta.filter(t => t && t !== status).join(' \u00B7 ');
       const pr = el.querySelector(r.rowPr);
       const envGlyph = el.querySelector('[data-env-glyph]');  // cloud | bridge (Remote Control machine)
       cur.items.push({ id: key.slice(colon + 1), type: key.slice(0, colon), title: glyphless(copy.textContent),

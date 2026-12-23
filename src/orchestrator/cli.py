@@ -23,6 +23,14 @@ def _print(data, as_json):
 
 
 def cmd_collect(args):
+    if getattr(args, "web", False):
+        from orchestrator import machines
+
+        if args.what != "cloud":
+            raise SystemExit("--web requires collect cloud")
+        result = machines.refresh_cloud_web()
+        if not result["ok"]:
+            print(result["error"], file=sys.stderr)
     for name in (COLLECTORS if args.what == "all" else [args.what]):
         print(f"collecting {name} ...", file=sys.stderr)
         data = COLLECTORS[name]()
@@ -41,7 +49,7 @@ def cmd_collect(args):
                     print(f"  {m['class']:5} {m['label']:24} {m['status']:12} {extra}  {m.get('error') or ''}")
             elif name == "cloud":
                 for p in data["providers"]:
-                    print(f"  {p['label']:22} {p['status']:12} {len(p['tasks'])} session(s)  {p.get('error') or ''}")
+                    print(f"  {p['label']:22} {p['status']:12} {len(p['tasks'])} session(s)  {p.get('web_read_at') or ''}  {p.get('error') or ''}")
                     for t in p["tasks"][:5]:
                         print(f"      {t['state']:12} {(t['title'] or t['id'] or '')[:60]}")
             elif name == "quotas":
@@ -1571,6 +1579,7 @@ def main(argv=None):
     p = sub.add_parser("collect", help="run collectors and write state/*.json")
     p.add_argument("what", nargs="?", default="all", choices=["all", *COLLECTORS])
     p.add_argument("--json", action="store_true")
+    p.add_argument("--web", action="store_true", help="read saved Chrome sessions for collect cloud")
     p.set_defaults(func=cmd_collect)
 
     p = sub.add_parser("serve", help="serve the dashboard with background collectors")

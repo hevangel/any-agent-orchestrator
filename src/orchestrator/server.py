@@ -24,8 +24,8 @@ _status = {name: {"running": False, "last_ok": None, "last_error": None} for nam
 _locks = {name: threading.Lock() for name in COLLECTORS}
 
 
-def run_collector(name):
-    if not _locks[name].acquire(blocking=False):
+def run_collector(name, *, blocking=False):
+    if not _locks[name].acquire(blocking=blocking):
         return
     _status[name]["running"] = True
     try:
@@ -199,23 +199,18 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(fleet.open_cloud_session(
                     body.get("provider") or "", body.get("id") or "",
                     title=body.get("title") or None, url=body.get("url") or None))
-            if url.path == "/api/cloud/claude-refresh":
-                # The claude CLI cannot list cloud sessions: read the claude.ai/code sidebar through the
-                # saved browser login (opens Chrome), then rebuild the cloud snapshot.
+            if url.path in ("/api/cloud/refresh", "/api/cloud/claude-refresh", "/api/cloud/codex-refresh"):
                 from orchestrator import machines
 
-                res = machines.refresh_claude_cloud()
-                if res.get("ok"):
-                    run_collector("cloud")
-                return self._json(res)
-            if url.path == "/api/cloud/codex-refresh":
-                # `codex cloud list` misses the Codex app's cloud threads: read the chatgpt.com Codex
-                # sidebar through the saved browser login (opens Chrome), then rebuild the snapshot.
-                from orchestrator import machines
-
-                res = machines.refresh_codex_cloud()
-                if res.get("ok"):
-                    run_collector("cloud")
+                if url.path == "/api/cloud/refresh":
+                    res = machines.refresh_cloud_web()
+                elif "claude" in url.path:
+                    res = machines.refresh_claude_cloud()
+                else:
+                    res = machines.refresh_codex_cloud()
+                run_collector("cloud", blocking=True)
+                if _status["cloud"]["last_error"]:
+                    return self._json({"ok": False, "error": _status["cloud"]["last_error"]})
                 return self._json(res)
             if url.path == "/api/schedules/toggle":
                 entry = fleet.set_schedule_enabled(body.get("id"), bool(body.get("enabled")))
