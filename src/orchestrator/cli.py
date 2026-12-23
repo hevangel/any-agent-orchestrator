@@ -607,6 +607,7 @@ def cmd_chats(args):
         "new-group": {"group": getattr(args, "name", None), "chat": getattr(args, "chat", None)},
         "delete-group": {"group": getattr(args, "name", None)},
         "auto": {},
+        "download": {"chat": getattr(args, "chat", None)},
         "attention": {"chat": getattr(args, "chat", None)},
         "answer": {"chat": getattr(args, "chat", None), "choice": getattr(args, "choice", None),
                    "text": getattr(args, "text", None)},
@@ -615,7 +616,7 @@ def cmd_chats(args):
         op, kwargs = "move", {"chat": kwargs["chat"], "group": kwargs["group"], "create": True}
     if op == "groups":
         kwargs["allGroups"] = True  # every group, not only the ones the sidebar shows
-    if op in ("attention", "answer", "auto") and args.target != "gemini":
+    if op in ("attention", "answer", "auto", "download") and args.target != "gemini":
         print(f"  chats {op} is only for gemini" + (" (Codex: aao codex attention|answer)" if args.target == "chatgpt" else ""),
               file=sys.stderr)
         return 1
@@ -630,6 +631,16 @@ def cmd_chats(args):
                   + (f"  {result['url']}" if result.get("url") else ""))
             _print_gemini_question(result.get("question"))
         return 0 if result["ok"] else 1
+    if op == "download":
+        if args.item or args.all:
+            result = web_chats.download_files(args.chat, args.out, items=args.item or (), download_all=args.all)
+        else:
+            result = web_chats.session("gemini", "files", **kwargs)
+        if args.json:
+            print(json.dumps(result, indent=1))
+        else:
+            _print_gemini_files(result)
+        return 0 if result.get("ok") else 1
     result = web_chats.session(args.target, "list" if op == "groups" else op, **kwargs)
     if args.json:
         print(json.dumps(result, indent=1))
@@ -693,6 +704,21 @@ def cmd_chats(args):
         for m in result.get("matches") or []:
             print(f"      {m['id']}  {m['title']}")
     return 0 if result.get("ok") else 1
+
+
+def _print_gemini_files(result):
+    if not result.get("ok"):
+        print(f"  NO {result.get('reason') or result.get('error')}")
+    for f in result.get("saved") or []:
+        print(f"  saved: {f['path']}")
+    if "saved" in result:
+        return
+    for f in result.get("files") or []:
+        print(f"  {f['n']:3}. {f['name']}  (reply {f['reply']})")
+    for link in result.get("links") or []:
+        print(f"  link: {link['text']}  {link['url']}")
+    if result.get("ok") and not result.get("files"):
+        print("  no files in this chat")
 
 
 def _print_gemini_question(q, indent="    "):
@@ -1402,6 +1428,12 @@ def main(argv=None):
     o.add_argument("chat")
     o.add_argument("--times", type=int, required=True, help="how many questions to answer")
     o.add_argument("--wait", type=int, default=1800, help="seconds to wait for each question (default 1800)")
+    o = ops.add_parser("download", help="gemini: list the files and links in a chat's replies, or save files")
+    o.add_argument("chat")
+    which = o.add_mutually_exclusive_group()
+    which.add_argument("--item", action="append", help="file number (1 = newest) or part of its name (repeatable)")
+    which.add_argument("--all", action="store_true", help="save every file in the chat")
+    o.add_argument("-o", "--out", default="downloads", help="directory for saved files (default: downloads)")
     o = ops.add_parser("move", help="move a chat or session into a section")
     o.add_argument("chat")
     o.add_argument("group", metavar="section")

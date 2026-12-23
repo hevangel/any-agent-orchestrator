@@ -61,6 +61,7 @@ RECIPE = {
     "choicesBox": "elicitations", "choicesHeading": ".elicitations-message",
     "choice": "button.elicitation-item", "choiceLabel": ".elicitation-label",
     "waitingBanner": "spark-waiting-for-user-banner",
+    "file": "generated-file", "fileButton": "button[aria-label^='Download']",
     "card": "remy-elicitation-card", "cardRegion": "[role=region]", "cardTitle": ".card-title",
     "cardOption": "[role=option]", "cardOptionText": ".option-text", "cardInput": "textarea.elicitation-custom-input",
     "composer": "rich-textarea [contenteditable='true'][role='textbox']", "send": "button[aria-label='Send message']",
@@ -198,6 +199,52 @@ SCRIPT = r"""async page => {
     else if (info.question) info.question.blocking = blocked;
     return { id: chatId, url: chatUrl(chatId), ...info, working, needsAttention: (!working || asking) && blocked,
              ...(row && row.status ? { status: row.status } : {}) };
+  };
+  // a generated file downloads from a popup that closes itself, so the page and new tabs are both watched
+  const clickForDownload = async button => {
+    let got;
+    const event = new Promise(resolve => { got = resolve; });
+    const watched = [page];
+    const onPage = p => { watched.push(p); p.on('download', got); };
+    page.on('download', got);
+    page.context().on('page', onPage);
+    try {
+      await click(button);
+      const late = page.waitForTimeout(60000).then(() => { throw new Error('no download started within 60 s'); });
+      late.catch(() => {});
+      return await Promise.race([event, late]);
+    } finally {
+      page.context().off('page', onPage);
+      watched.forEach(p => p.off('download', got));
+    }
+  };
+  // files and links in the chat's replies, newest first; older turns load as the page scrolls up
+  const replyFiles = async () => {
+    await page.locator(r.user).first().waitFor({ timeout: 20000 }).catch(() => {});
+    await wait(1500);
+    for (let i = 0, before = -1; i < 6; i++) {
+      const turns = await page.locator(r.user).count();
+      if (turns === before || !turns) break;
+      before = turns;
+      await page.locator(r.user).first().evaluate(e => e.scrollIntoView({ block: 'start' }));
+      await wait(rand(r.pace.load));
+    }
+    return page.evaluate(r => {
+      const all = [...document.querySelectorAll('model-response')];
+      const files = [], links = [], seen = new Set();
+      [...document.querySelectorAll('model-response ' + r.file)].forEach((f, at) => {
+        const b = f.querySelector(r.fileButton);
+        if (b) files.push({ at, name: b.getAttribute('aria-label').replace(/^Download\s+/i, '').trim(),
+                            reply: all.indexOf(f.closest('model-response')) + 1 });
+      });
+      for (const m of [...all].reverse()) for (const a of m.querySelectorAll('a[href]')) {
+        const url = a.href;
+        if (!/^https?:/i.test(url) || seen.has(url)) continue;
+        seen.add(url);
+        links.push({ text: (a.innerText || a.getAttribute('aria-label') || '').trim().slice(0, 100), url });
+      }
+      return { files: files.reverse().map((f, i) => ({ n: i + 1, ...f })), links };
+    }, r);
   };
   const sidebarNotebooks = () => page.$$eval('a[href^="/notebook/"]', as => as.filter(a => a.getClientRects().length)
     .map(a => ({ name: a.innerText.trim(), id: a.getAttribute('href').split('/').pop(), sources: null })));
@@ -372,6 +419,45 @@ SCRIPT = r"""async page => {
         const c = await chatArg();
         if (cfg.reload || !page.url().includes('/app/' + c.id)) await goto('/app/' + c.id);
         return done({ ok: true, ...await readOpenChat(c.id) });
+      }
+      case 'files':
+      case 'download': {  // only the reply's own file buttons are clicked; links are listed, never opened
+        const c = await chatArg();
+        if (!page.url().includes('/app/' + c.id)) await goto('/app/' + c.id);
+        const found = await replyFiles();
+        const at = { id: c.id, url: chatUrl(c.id), links: found.links };
+        const listing = found.files.map(({ n, name, reply }) => ({ n, name, reply }));
+        if (cfg.op === 'files') return done({ ok: true, ...at, files: listing });
+        const wanted = cfg.all ? found.files : [];
+        for (const spec of cfg.all ? [] : cfg.items) {
+          const q = String(spec).trim().toLowerCase();
+          // a name picks its newest match
+          const hit = /^\d+$/.test(q) ? found.files[+q - 1] : found.files.find(f => f.name.toLowerCase().includes(q));
+          if (!hit) return fail('no file matching "' + spec + '" in this chat', { ...at, files: listing });
+          if (!wanted.includes(hit)) wanted.push(hit);
+        }
+        if (!wanted.length) return fail('this chat has no files to download', { ...at, files: listing });
+        const used = new Set(cfg.existing), saved = [];
+        const unique = suggested => {
+          const clean = String(suggested || 'gemini-file').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/^\.+/, '_');
+          const dot = clean.lastIndexOf('.'), stem = dot > 0 ? clean.slice(0, dot) : clean, ext = dot > 0 ? clean.slice(dot) : '';
+          let name = clean;
+          for (let n = 2; used.has(name.toLowerCase()); n++) name = stem + '-' + n + ext;
+          used.add(name.toLowerCase());
+          return name;
+        };
+        for (const f of wanted) {
+          const button = page.locator('model-response ' + r.file).nth(f.at).locator(r.fileButton).first();
+          try {
+            const download = await clickForDownload(button);
+            const path = cfg.directory + '/' + unique(download.suggestedFilename());
+            await download.saveAs(path);
+            saved.push({ n: f.n, name: f.name, path });
+          } catch (e) {
+            return fail('"' + f.name + '" did not download: ' + String(e.message || e).split('\n')[0], { ...at, saved });
+          }
+        }
+        return done({ ok: true, ...at, saved });
       }
       case 'answer': {  // one click or one message; never retried, so nothing is sent twice
         if (!cfg.choice === !cfg.text) return fail('give exactly one of --choice or --text');

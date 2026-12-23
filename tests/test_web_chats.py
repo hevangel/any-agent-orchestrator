@@ -224,3 +224,34 @@ def test_auto_never_clicks_what_needs_a_human(monkeypatch, state):
 def test_auto_stops_when_a_turn_offers_nothing(monkeypatch):
     result, sent = _auto(monkeypatch, [{"question": None}] * 3, 1)
     assert not result["ok"] and sent == [] and "without offering choices" in result["reason"]
+
+
+def test_gemini_download_lists_without_a_selection(monkeypatch, capsys):
+    seen = []
+    listing = {"ok": True, "files": [{"n": 1, "name": "bundle", "reply": 3}],
+               "links": [{"text": "Docs", "url": "https://example.com/"}]}
+    monkeypatch.setattr(web_chats, "session", lambda target, op, **kw: seen.append((op, kw)) or listing)
+    assert cli.main(["chats", "gemini", "download", "T"]) == 0
+    assert seen == [("files", {"chat": "T"})]
+    out = capsys.readouterr().out
+    assert "1. bundle" in out and "https://example.com/" in out
+
+
+def test_gemini_download_saves_into_the_directory(monkeypatch, capsys, tmp_path):
+    (tmp_path / "Bundle.zip").write_bytes(b"old")
+    seen = {}
+
+    def session(target, op, **kw):
+        seen.update(op=op, **kw)
+        return {"ok": True, "saved": [{"n": 1, "name": "bundle", "path": "x/bundle-2.zip"}]}
+
+    monkeypatch.setattr(web_chats, "session", session)
+    assert cli.main(["chats", "gemini", "download", "T", "--item", "bundle", "-o", str(tmp_path)]) == 0
+    assert seen["op"] == "download" and seen["items"] == ["bundle"] and seen["all"] is False
+    assert seen["existing"] == ["bundle.zip"] and seen["directory"] == tmp_path.resolve().as_posix()
+    assert "saved: x/bundle-2.zip" in capsys.readouterr().out
+
+
+def test_download_is_only_for_gemini(capsys):
+    assert cli.main(["chats", "grok", "download", "T"]) == 1
+    assert "only for gemini" in capsys.readouterr().err

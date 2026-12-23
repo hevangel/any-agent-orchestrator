@@ -22,6 +22,7 @@ spec/web_interfaces.md) and is verified by reading the sidebar again afterwards.
 import json
 import re
 import time
+from pathlib import Path
 
 from orchestrator import web, web_chats_chatgpt, web_chats_gemini, web_chats_grok
 
@@ -520,6 +521,14 @@ def auto_answer(chat, times, choice="1", wait_s=1800, poll_s=20, settings=None, 
         return stop("done", {"url": state.get("url")})
     finally:
         web.release("gemini")
+
+
+def download_files(chat, directory, items=(), download_all=False, timeout_s=600, settings=None):
+    """Gemini: save files offered in a chat's replies (their Download buttons) into `directory`."""
+    out = Path(directory).expanduser().resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    return session("gemini", "download", settings=settings, chat=chat, items=list(items), all=download_all,
+                   directory=out.as_posix(), existing=[p.name.lower() for p in out.iterdir()], timeout_s=timeout_s)
 
 
 def session(target, op, settings=None, **args):
