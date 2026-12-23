@@ -1,12 +1,11 @@
-"""Read built-in quota commands in private herdr workspaces, without model prompts.
+"""Read built-in quota commands in private herdr tabs, without model prompts.
 
-Commands and parser names belong in agents.json. Only the workspace created by this
+Commands and parser names belong in agents.json. Only the tab created by this
 reader is controlled or closed; existing agent sessions are never used.
 """
 
 import re
 import time
-import uuid
 from datetime import datetime, timedelta, timezone
 
 from orchestrator import drivers
@@ -281,6 +280,34 @@ def command_unsent(screen, command):
     return bool(typed and menu)
 
 
+QUOTA_WORKSPACE = "aao-quotas"
+
+
+def _quota_workspace(machine):
+    """Keep one neutral workspace per herdr server. Account environments belong to tabs."""
+    from orchestrator import dispatch
+    from orchestrator.state import STATE_DIR
+
+    # The dashboard, TUI and manual collectors can discover the workspace concurrently.
+    try:
+        with dispatch.lock(STATE_DIR / "quota-workspace"):
+            ok, data, error = drivers._herdr(machine, "workspace", "list")
+            workspaces = ((data or {}).get("result") or {}).get("workspaces")
+            if not ok or not isinstance(workspaces, list):
+                return None, error or "could not list quota workspaces"
+            for workspace in workspaces:
+                if workspace.get("label") == QUOTA_WORKSPACE:
+                    return workspace.get("workspace_id"), None
+            ok, data, error = drivers._herdr(machine, "workspace", "create", "--no-focus",
+                                             "--label", QUOTA_WORKSPACE)
+            if not ok:
+                return None, error or "could not create quota workspace"
+            created = (data or {}).get("result") or {}
+            return (created.get("workspace") or {}).get("workspace_id"), None
+    except dispatch.DispatchError:
+        return None, "another collector is preparing the quota workspace"
+
+
 def read_quota(cli, account=None, *, machine=None, cwd=None, timeout=60):
     """Return {accounts, error, screen}. Supports saved herdr machines and account homes.
 
@@ -298,23 +325,29 @@ def read_quota(cli, account=None, *, machine=None, cwd=None, timeout=60):
         result["error"] = "quota account does not match the requested agent"
         return result
     env, args = launch_spec(account, meta) if account else ({}, [])
-    create = ["workspace", "create", "--no-focus", "--label", f"aao-quota-{uuid.uuid4().hex[:8]}"]
+    workspace, error = _quota_workspace(machine)
+    if not workspace:
+        result["error"] = error or "herdr did not return a quota workspace ID"
+        return result
+    label = f"{cli}-{account.id if account else 'default'}"
+    create = ["tab", "create", "--workspace", workspace, "--no-focus", "--label", label]
     if cwd or not machine:
         create += ["--cwd", str(cwd or ROOT)]
     for key, value in env.items():
         create += ["--env", f"{key}={value}"]
     ok, data, error = drivers._herdr(machine, *create)
     if not ok:
-        result["error"] = error or "could not create quota workspace"
+        result["error"] = error or "could not create quota tab"
         return result
     created = (data or {}).get("result") or {}
-    workspace = (created.get("workspace") or {}).get("workspace_id")
+    tab = (created.get("tab") or {}).get("tab_id")
     try:
         pane = created["root_pane"]["pane_id"]
-        if not workspace:
-            raise ValueError("herdr did not return a workspace ID")
+        if not tab:
+            raise ValueError("herdr did not return a tab ID")
         name, error, screen, _ = drivers.start_interactive(
             cli, machine, pane, args + spec.get("start_args", []) + drivers.permission_args(cli),
+            name="aao-quota-" + re.sub(r"[^a-zA-Z0-9_-]", "-", label),
             trust_folders=Settings().get("AAO_TRUST_FOLDERS", "1") != "0")
         result["screen"] = screen
         if error:
@@ -395,8 +428,8 @@ def read_quota(cli, account=None, *, machine=None, cwd=None, timeout=60):
     except (KeyError, TypeError, ValueError) as exc:
         result["error"] = f"invalid quota screen response: {exc}"
     finally:
-        if workspace:
-            ok, _, error = drivers._herdr(machine, "workspace", "close", workspace)
+        if tab:
+            ok, _, error = drivers._herdr(machine, "tab", "close", tab)
             if not ok:
-                result["error"] = f"{result['error'] or ''} quota workspace cleanup failed: {error}".strip()
+                result["error"] = f"{result['error'] or ''} quota tab cleanup failed: {error}".strip()
     return result
