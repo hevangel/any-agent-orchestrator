@@ -82,6 +82,15 @@ def cmd_tui(args):
 def cmd_agents(args):
     from orchestrator import fleet
 
+    if args.op in ("questions", "answer"):
+        from orchestrator import agent_questions
+
+        if args.op == "questions":
+            result = agent_questions.inspect(args.target, args.machine)
+        else:
+            result = agent_questions.answer(args.target, args.machine, args.revision, args.answers)
+        print(json.dumps(result, indent=2))
+        return 0 if result.get("ok") else 1
     if args.op == "console":
         from orchestrator import cloud_control
 
@@ -108,8 +117,11 @@ def cmd_agents(args):
             status = a.get("status") or ""
             name = a.get("session") or a.get("name") or a.get("pane_id") or "-"
             extra = f"  {a['name']}  {a.get('url') or ''}" if a["machine"] == "cloud" else ""
-            print(f"{status:12} {a['machine']:12} {name:20} {a.get('agent') or '-':12} "
-                  f"{a.get('cwd') or ''}  {a.get('title') or ''}  {a.get('limit_reset') or ''}{extra}")
+            cells = {"status": f"{status:12}", "machine": f"{a['machine']:12}", "name": f"{name:20}",
+                     "agent": f"{a.get('agent') or '-':12}", "cwd": a.get("cwd") or "", "title": a.get("title") or ""}
+            print(" ".join(value for key, value in cells.items() if key not in args.hide)
+                  + ("" if "status" in args.hide else "  " + (a.get("limit_reset") or ""))
+                  + ("" if "name" in args.hide else extra))
         for m, err in res["errors"].items():
             print(f"! {m}: {err}", file=sys.stderr)
         return 0
@@ -1932,6 +1944,7 @@ def main(argv=None):
     ops = p.add_subparsers(dest="op", required=True)
     o = ops.add_parser("list", help="list running agents across local, SSH and cloud machines", parents=[json_flag])
     o.add_argument("--machine", help="filter to one machine (local, cloud or SSH label)")
+    o.add_argument("--hide", action="append", default=[], choices=["status", "machine", "name", "agent", "cwd", "title"])
     o.add_argument("--sort", choices=["status", "machine", "name", "agent", "cwd", "title"])
     o.add_argument("--desc", action="store_true", help="sort descending")
     o = ops.add_parser("read", help="tail output from a running agent", parents=[json_flag])
@@ -1962,6 +1975,13 @@ def main(argv=None):
     o.add_argument("--permission", choices=["auto", "yolo"])
     o.add_argument("--model")
     o.add_argument("--name", help="custom herdr agent/workspace label")
+    for command in ("questions", "answer"):
+        o = ops.add_parser(command, parents=[json_flag], help="inspect questions or submit a reviewed answer set")
+        o.add_argument("target", help="agent name, pane or provider:session-id")
+        o.add_argument("--machine", default="local")
+        if command == "answer":
+            o.add_argument("--revision", required=True, help="revision from agents questions")
+            o.add_argument("--answers", required=True, type=json.loads, help="JSON array of zero-based choice indexes or text")
     o = ops.add_parser("console", help="read and send to an existing cloud session")
     o.add_argument("target", help="provider:session-id")
     o = ops.add_parser("open-cloud", help="open a cloud session in herdr workspace aao-cloud-agents",

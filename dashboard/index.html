@@ -133,6 +133,16 @@ ul.tree li { margin: 3px 0; overflow-wrap: anywhere; }
 .btn-sm { font: inherit; font-size: 11px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--ring); background: var(--page); color: var(--ink); cursor: pointer; }
 .btn-sm.danger { color: var(--critical); border-color: var(--critical); }
 .log-box { background: var(--page); border: 1px solid var(--grid); border-radius: 8px; padding: 10px; font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap; max-height: 280px; overflow: auto; margin-top: 8px; }
+.agent-detail td { padding:12px 16px; background:color-mix(in srgb, var(--s1) 4%, var(--surface)); white-space:normal; text-align:left }
+.agent-detail .log-box { max-width:calc(100vw - 120px); overflow-wrap:anywhere; margin-bottom:0 }
+.agent-detail fieldset { border:1px solid var(--grid); padding:12px; border-radius:8px; margin:10px 0; min-width:0 }
+.agent-detail .question-text { white-space:pre-wrap; overflow-wrap:anywhere; margin:0 0 10px; line-height:1.5 }
+.agent-detail .option { display:flex; align-items:flex-start; gap:8px; padding:7px; border-radius:6px; cursor:pointer; overflow-wrap:anywhere }
+.agent-detail .option:has(input:checked) { background:color-mix(in srgb,var(--s1) 15%,transparent) }
+.agent-detail textarea { width:100%; max-width:640px; font:inherit; padding:6px; border:1px solid var(--ring); background:var(--page); color:var(--ink) }
+.agent-question { color:var(--s1); font-weight:600; white-space:normal; }
+.agent-detail .links { align-items:center; flex-wrap:wrap }
+#running-agents [hidden] { display:none }
 tr.agent-row { cursor: pointer; }
 tr.agent-row:hover { background: color-mix(in srgb, var(--s1) 6%, transparent); }
 tr.agent-row.selected { background: color-mix(in srgb, var(--s1) 14%, transparent); }
@@ -373,10 +383,132 @@ try {
   const order = JSON.parse(localStorage.getItem("aao-agent-order"));
   if (agentColumns.some(([key]) => key === order?.key) && [1,-1].includes(order.direction)) agentOrder = order;
 } catch {}
+const hiddenAgentColumns = new Set();
+try {
+  const stored = JSON.parse(localStorage.getItem("aao-hidden-columns") || "[]");
+  for (const [key] of agentColumns) if (stored.includes(key)) hiddenAgentColumns.add(key);
+  if (hiddenAgentColumns.size === agentColumns.length) hiddenAgentColumns.clear();
+} catch {}
+function columnMenu(button, key) {
+  const pending = new Set(hiddenAgentColumns);
+  const controls = agentColumns.map(([k,label])=>{
+    const input = h("input", {type:"checkbox",checked:!pending.has(k), onchange:()=>{
+      if (input.checked) pending.delete(k); else pending.add(k);
+      apply.disabled = pending.size === agentColumns.length;
+    }});
+    return h("label",{},input,label);
+  });
+  const save = () => {
+    hiddenAgentColumns.clear();
+    for (const k of pending) hiddenAgentColumns.add(k);
+    try { localStorage.setItem("aao-hidden-columns",JSON.stringify([...hiddenAgentColumns])); } catch {}
+    menu.hidePopover();
+    renderAgents(agentsBundle,{force:true});
+  };
+  const apply = h("button",{class:"btn",onclick:save},"Apply");
+  const menu = h("div",{class:"price-filter-menu",popover:"auto",role:"dialog","aria-label":"Visible columns"},
+    h("strong",{},"Show columns"), ...controls,
+    h("div",{class:"price-filter-actions"},
+      h("button",{class:"btn-sm",onclick:()=>{pending.clear();save();}},"Show all"),
+      key && hiddenAgentColumns.size < agentColumns.length-1 ? h("button",{class:"btn-sm",onclick:()=>{
+        pending.clear(); for(const k of hiddenAgentColumns)pending.add(k); pending.add(key); save();
+      }},"Hide this column") : null, apply));
+  document.body.append(menu);
+  menu.showPopover();
+  const rect = button.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(rect.left,innerWidth-menu.offsetWidth-10))+"px";
+  menu.style.top = Math.max(8, Math.min(rect.bottom+4,innerHeight-menu.offsetHeight-10))+"px";
+  menu.addEventListener("toggle",e=>{if(e.newState==="closed")menu.remove();});
+}
+function columnIcon(key,label) {
+  const svg = s("svg",{viewBox:"0 0 16 16",fill:"currentColor","aria-hidden":"true"});
+  svg.append(s("path",{d:"M1 2h14L9.5 8v5l-3 1V8z"}));
+  return h("button",{class:"price-filter","aria-label":"Choose columns from "+label,title:"Show or hide columns",
+    "aria-haspopup":"dialog",onclick:e=>columnMenu(e.currentTarget,key)},svg);
+}
+function redrawLog() {
+  const old = $("#running-agents .table-wrap");
+  if (!old) return;
+  const next = renderLiveAgentsCard().querySelector(".table-wrap");
+  if (next) {next.scrollLeft=old.scrollLeft;old.replaceWith(next);}
+}
+async function showLog(machine,target,key,label,force=false) {
+  if (selectedLog?.sending) return;
+  if (!force && selectedLog?.key===key) {selectedLog=null;redrawLog();return;}
+  const entry=selectedLog={machine,target,key,label,loading:true,answers:[]};
+  redrawLog();
+  try {
+    const result=await postJson("/api/agents/questions",{machine,target});
+    if(selectedLog!==entry)return;
+    entry.text=result.text || "";
+    entry.questions=result.questions || [];
+    entry.revision=result.revision;
+    entry.error=result.ok ? "" : result.error || "Unable to read the log";
+  } catch(e) {entry.error=e.message;}
+  finally {
+    entry.loading=false;
+    if(selectedLog===entry){
+      redrawLog();
+      const log=$("#running-agents .log-box");
+      if(log)log.scrollTop=log.scrollHeight;
+    }
+  }
+}
+function detailRow(entry) {
+  const {machine,target,key,label}=entry;
+  const box=h("div",{class:"agent-log-content"});
+  const close=()=>{selectedLog=null;redrawLog();};
+  box.append(h("div",{class:"links"},h("b",{},label),
+    h("button",{class:"btn-sm",disabled:entry.loading||entry.sending,onclick:()=>showLog(machine,target,key,label,true)},"Reload"),
+    h("button",{class:"btn-sm",disabled:entry.sending,onclick:close},"Close")));
+  if(entry.loading)box.append(h("p",{class:"meta",role:"status"},"Reading log and questions…"));
+  if(entry.error)box.append(h("p",{class:"err",role:"alert"},entry.error));
+  const qs=entry.questions || [];
+  const locked=entry.sending || entry.done;
+  if(qs.length){
+    const ready=()=>qs.every((q,i)=>!q.manual && (Number.isInteger(entry.answers[i]) ||
+      (Array.isArray(entry.answers[i]) ? entry.answers[i].length : entry.answers[i]?.trim())));
+    const submit=h("button",{class:"btn",disabled:locked||!ready(),onclick:async()=>{
+      if(locked || !ready() || entry.sending || entry.done)return;
+      entry.sending=true; entry.error=""; redrawLog();
+      try {
+        const res=await postJson("/api/agents/answer",{machine,target,revision:entry.revision,answers:entry.answers});
+        if(!res.ok)entry.error=(res.submitted ? res.submitted+" submitted. " : "")+(res.error || "Submission failed");
+        else entry.notice="Submitted "+res.submitted+" answer(s). Reload to check for more questions.";
+      } catch(e){entry.error="Could not confirm delivery. Reload before trying again.";}
+      finally{entry.sending=false;entry.done=true;redrawLog();}
+    }},entry.sending?"Submitting…":qs.length===1?"Submit answer":"Submit all answers");
+    qs.forEach((q,i)=>{
+      const field=h("fieldset",{disabled:locked||q.manual},
+        h("legend",{},"Question "+(i+1)+" of "+qs.length),h("p",{class:"question-text"},q.prompt));
+      if(q.manual)field.append(h("span",{class:"meta"},"This question requires the provider’s own interface."));
+      else {
+        const text=q.free?h("textarea",{rows:2,placeholder:"Write a response","aria-label":"Written answer "+(i+1),
+          oninput:()=>{entry.answers[i]=text.value;field.querySelectorAll("input").forEach(el=>el.checked=false);submit.disabled=!ready();}
+        },typeof entry.answers[i]==="string"?entry.answers[i]:""):null;
+        q.options.forEach((opt,j)=>{
+          const input=h("input",{type:q.multiple?"checkbox":"radio",name:"answer-"+i,
+            checked:q.multiple?Array.isArray(entry.answers[i])&&entry.answers[i].includes(j):entry.answers[i]===j,
+            onchange:()=>{if(text)text.value="";
+              entry.answers[i]=q.multiple?[...field.querySelectorAll("input")].flatMap((it,k)=>it.checked?[k]:[]):j;
+              submit.disabled=!ready();
+            }});
+          field.append(h("label",{class:"option"},input,h("span",{},opt)));
+        });
+        if(text)field.append(text);
+      }
+      box.append(field);
+    });
+    if(!entry.done)box.append(submit);
+    if(entry.notice)box.append(h("p",{role:"status"},entry.notice));
+  }
+  if(entry.text)box.append(h("pre",{class:"log-box"},entry.text));
+  return h("tr",{class:"agent-detail"},h("td",{colspan:agentColumns.length+1-hiddenAgentColumns.size},box));
+}
 function agentHeading([key, label]) {
   const active = agentOrder.key === key;
   const ascending = agentOrder.direction === 1;
-  return h("th", {scope:"col", "aria-sort":active ? (ascending ? "ascending" : "descending") : "none"},
+  return h("th", {scope:"col",hidden:hiddenAgentColumns.has(key), "aria-sort":active ? (ascending ? "ascending" : "descending") : "none"},
     h("button", {class:"price-sort", type:"button", "data-sort":key, "aria-label":"Sort by " + label,
       onclick:() => {
         agentOrder = {key, direction:active ? -agentOrder.direction : 1};
@@ -386,7 +518,7 @@ function agentHeading([key, label]) {
         old.replaceWith(renderLiveAgentsCard().querySelector(".table-wrap"));
         $("#running-agents .table-wrap").scrollLeft = offset;
         $("#running-agents [data-sort=" + key + "]").focus({preventScroll:true});
-      }}, label, h("span", {"aria-hidden":"true"}, active ? (ascending ? " ↑" : " ↓") : " ↕")));
+      }}, label, h("span", {"aria-hidden":"true"}, active ? (ascending ? " ↑" : " ↓") : " ↕")),columnIcon(key,label));
 }
 function renderLiveAgentsCard() {
   const live = (agentsBundle && agentsBundle.live) || {};
@@ -403,19 +535,6 @@ function renderLiveAgentsCard() {
   }
   // Per-machine query errors (an unreachable host, say) are left to the Machines tab.
   const statusEl = h("div", { class: "meta", style: "margin-top:6px" }, agentsNotice);
-  const logWrap = h("div", {});
-  if (selectedLog) {
-    logWrap.append(
-      h("div", { class: "links", style: "margin-top:8px;align-items:center" },
-        h("b", {}, `Log: ${selectedLog.name} (${selectedLog.machine})`),
-        h("button", { class: "btn-sm", onclick: async () => {
-          const res = await postJson("/api/agents/read", { target: selectedLog.name, machine: selectedLog.machine, lines: 120 });
-          selectedLog.text = res.ok ? res.text : (res.error || "failed");
-          renderAgents(agentsBundle, { force: true });
-        } }, "Reload"),
-        h("button", { class: "btn-sm", onclick: () => { selectedLog = null; renderAgents(agentsBundle, { force: true }); } }, "Close")),
-      h("pre", { class: "log-box" }, selectedLog.text || "(empty)"));
-  }
   const selBar = selectedAgents.size ? h("div", { class: "sel-chips" },
     h("span", { class: "meta" }, `Selected (${selectedAgents.size}):`),
     ...[...selectedAgents.values()].map(s => h("span", { class: "chip", style: "margin-left:0", title:s.target }, s.label || s.machine + ":" + s.target)),
@@ -430,12 +549,15 @@ function renderLiveAgentsCard() {
         " ", h("button", { class: "btn-sm", onclick: () => refreshAgentsPanel() }, "Query live"))),
     renderCloudTools(providers),
     list.length ? h("div", { class: "table-wrap" }, h("table", {},
-      h("tr", {}, ...agentColumns.map(agentHeading), h("th", {scope:"col"}, "Actions")),
-      list.map(a => {
+      h("tr", {}, ...agentColumns.map(agentHeading), h("th", {scope:"col"}, "Actions",columnIcon(null,"Actions"))),
+      list.flatMap(a => {
         const target = a.name || a.pane_id || "";
         const key = `${a.machine}\0${target}`;
         const isSel = selectedAgents.has(key);
-        return h("tr", {
+        const expanded=selectedLog?.key===key;
+        const ask=/blocked|awaiting|input|attention|approval|question|waiting|permission/i.test(a.status || "");
+        const toggle=()=>showLog(a.machine,target,key,a.task?.title || target);
+        const row=h("tr", {
           class: "agent-row" + (isSel ? " selected" : ""),
           onclick: ev => {
             if (ev.target.closest("button,a")) return;
@@ -444,7 +566,7 @@ function renderLiveAgentsCard() {
             renderAgents(agentsBundle, { force: true });
           },
         },
-          h("td", {class:a.task ? "wrap" : null}, isSel ? "✓ " : "", a.status || "",
+          h("td", {class:a.task ? "wrap" : null}, isSel ? "✓ " : "", ask ? h("button",{class:"btn-sm agent-question",onclick:toggle,"aria-expanded":String(expanded)},a.status+" · Q&A") : a.status || "",
             a.task?.limit_reset ? h("div", {class:"meta"}, a.task.limit_reset) : null,
             a.task && a.webRead && Date.now() - Date.parse(a.webRead) > 3600000
               ? h("div", {class:"meta", title:fmtLocal(a.webRead)}, "Cached") : null),
@@ -456,12 +578,7 @@ function renderLiveAgentsCard() {
           h("td", { class: "wrap" }, a.cwd || ""),
           h("td", { class: "wrap" }, a.title || ""),
           h("td", {},
-            h("button", { class: "btn-sm", onclick: async () => {
-              const res = await postJson("/api/agents/read", { target, machine: a.machine, lines: 120 });
-              selectedLog = { name: target, machine: a.machine, text: res.ok ? res.text : (res.error || "failed") };
-              renderAgents(agentsBundle, { force: true });
-              $("#running-agents .log-box")?.scrollIntoView({block:"nearest"});
-            } }, "Log"), " ",
+            h("button", {class:"btn-sm",onclick:toggle,"aria-expanded":String(expanded)},expanded?"Close log":"Log"), " ",
             h("button", { class: "btn-sm", title: a.agent === "kiro" && a.task ? "Stop local Kiro attachment" : null, onclick: async () => {
               const res = await postJson("/api/agents/stop", { target, machine: a.machine, kill: false, workspace_id: a.workspace_id });
               statusEl.textContent = agentsNotice = res.ok ? `Stop requested for ${target}.` : `Error: ${res.error}`;
@@ -476,9 +593,11 @@ function renderLiveAgentsCard() {
               statusEl.textContent = agentsNotice = res.ok ? (a.task ? "Closed local attachment." : "Killed " + target + ".") : `Error: ${res.error}`;
               await refreshAgentsPanel();
             } }, "Kill"), a.task ? " " : null, a.task ? openInHerdr(a.agent, a.task, statusEl) : null));
+        agentColumns.forEach(([k],i)=>row.cells[i].hidden=hiddenAgentColumns.has(k));
+        return expanded ? [row,detailRow(selectedLog)] : [row];
       })))
       : h("p", { class: "meta" }, "No running agents reported."),
-    selBar, sendRow, logWrap, statusEl);
+    selBar, sendRow, statusEl);
 }
 // The prompt box sends now, or, with "every N minutes" or a cron schedule filled in, creates a
 // schedule that sends the same prompt into the selected running agents. The draft survives re-renders.
@@ -789,7 +908,7 @@ function renderAgents(data, { force = false } = {}) {
   agentsBundle = data || agentsBundle;
   const sec = $("#tab-agents");
   // The 30 s auto-refresh must not wipe a prompt being typed or close the cron builder.
-  const busy = document.querySelector("dialog.cron-dialog[open]") || document.activeElement?.closest?.("#tab-agents .send-box");
+  const busy = document.querySelector("dialog.cron-dialog[open]") || document.activeElement?.closest?.("#tab-agents .send-box, #tab-agents .agent-detail");
   if (busy && !force && data) {
     // Finish showing a live result as soon as editing ends, without moving the cursor.
     const container = busy.closest("dialog") || busy;
@@ -817,7 +936,7 @@ let cloudBundle = null;
 function renderCloud(data) {
   cloudBundle = data;
   const el = $("#running-agents");
-  if (el && !document.activeElement?.closest?.(".send-box")) el.replaceWith(renderLiveAgentsCard());
+  if (el && !document.activeElement?.closest?.(".send-box, .agent-detail")) el.replaceWith(renderLiveAgentsCard());
 }
 // Opens the session in the herdr workspace "aao-cloud-agents" (created on first use), attached
 // with the provider's own CLI: kiro-cli chat --resume-id, claude --cloud, codex cloud.

@@ -182,6 +182,15 @@ class Handler(SimpleHTTPRequestHandler):
                     name=body.get("name") or None,
                 )
                 return self._json(res)
+            if url.path in ("/api/agents/questions", "/api/agents/answer"):
+                from orchestrator import agent_questions
+
+                machine, target = body.get("machine") or "local", body.get("target") or ""
+                if not target:
+                    raise ValueError("Select an agent")
+                if url.path.endswith("/questions"):
+                    return self._json(agent_questions.inspect(target, machine))
+                return self._json(agent_questions.answer(target, machine, body.get("revision"), body.get("answers")))
             if url.path == "/api/agents/read":
                 return self._json(fleet.read_agent_log(
                     body.get("target") or "",

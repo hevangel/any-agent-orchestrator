@@ -99,6 +99,32 @@ Use `--wait-for-idle` alone to start checking at the next tick. Scheduled timest
 On first load the browser requests `/api/agents/preview` alongside the live `/api/agents` request. The preview uses the most recent complete herdr query held in server memory or the newer machine snapshot, plus the current schedules. No SSH probes run in the preview. Saved rows are labelled while live results arrive. Launch options come from the previous full query or load with the first live response. The cloud list loads independently. Query live always requests a fresh fleet listing. Updating schedules reads only the schedules endpoint.
 
 
+### Inline logs and questions
+
+**Log** expands a transcript directly below the agent. **Q&A** on a waiting status opens the same pane.
+Reload checks the live session. Web sessions use the saved Chrome profile in the background.
+Kiro uses its attached CLI and can open an attachment in herdr if needed. Archived sessions and
+browser verification may require manual action.
+
+AAO reads numbered terminal menus with a visible cursor and recognized web question cards.
+When a form allows navigation before answering, AAO collects the pages and returns to the initial
+page. Select every answer, then press **Submit all answers**. AAO rechecks the questions and
+replays the selections in order. Delivery is sequential. If a later step fails, check the log before
+retrying. Questions revealed only after submission need a reload. Use the original interface for
+sign-in, secrets and unsupported controls.
+
+In the TUI use **a**, **Log / questions**, then enter a JSON array in the prompt field and choose
+**Answer**. In the CLI run `aao agents questions TARGET --machine cloud` and then
+`aao agents answer TARGET --machine cloud --revision REV --answers '[0,1]'`. Omit the machine
+for local agents. Each answer is a zero-based index, a list of indices for checkboxes, or a string
+where written replies are available.
+
 ### Running Agents ordering
+
+Use the funnel beside a header to hide or restore columns. **Actions** stays visible and the
+browser remembers the selection. In the TUI press **f** to cycle columns and **h** to toggle the
+current sort column. Press **h** with no sort to restore all. Use `aao agents list --hide title --hide cwd`
+to omit columns from CLI text output. JSON still includes every field.
+
 
 Status is the first column. Click Status, Machine, Name, Agent, Dir/Repo or Title to sort. Click again to reverse the direction. Empty values stay last. The browser remembers the order across refreshes and reloads. Actions remains a control column. In the TUI, `f` cycles through columns and `v` reverses the order. The CLI accepts `uv run aao agents list --sort status --desc` with `status`, `machine`, `name`, `agent`, `cwd` or `title`.

@@ -244,24 +244,27 @@ def render_machines_text(data) -> Text:
     return Text.from_markup("\n".join(lines))
 
 
-def render_agents_renderables(live_agents=None, schedules=None, cloud=None, sort=None, descending=False):
+def render_agents_renderables(live_agents=None, schedules=None, cloud=None, sort=None, descending=False, hidden=()):
     out = []
     live = live_agents or {}
     live_list = live.get("agents") or []
     from orchestrator.cloud_control import rows
     hosted = rows(cloud or {})
     live_tbl = Table(title=f"Running Agents ({len(live_list) + len(hosted)})  [l: launch, a: control]", expand=True, border_style="dim")
-    for key, label in fleet.AGENT_COLUMNS.items():
+    columns = [key for key in fleet.AGENT_COLUMNS if key not in hidden]
+    for key in columns:
+        label = fleet.AGENT_COLUMNS[key]
         live_tbl.add_column(label + ((" ↓" if descending else " ↑") if sort == key else ""))
     for a in fleet.sorted_agents([*live_list, *hosted], sort, descending):
         name = Text(a.get("session") or a.get("name") or a.get("pane_id") or "")
         if a.get("url"):
             name.stylize("link " + a["url"])
-        live_tbl.add_row(Text(" ".join(filter(None, (a.get("status"), a.get("limit_reset"))))),
+        cells = (Text(" ".join(filter(None, (a.get("status"), a.get("limit_reset"))))),
                          Text(a["machine"]), name, Text(a.get("agent") or ""),
                          Text(a.get("cwd") or ""), Text(a.get("title") or ""))
+        live_tbl.add_row(*(cell for key, cell in zip(fleet.AGENT_COLUMNS, cells) if key in columns))
     if not live_list and not hosted:
-        live_tbl.add_row("—", "no live agents", "", "", "", "")
+        live_tbl.add_row("no live agents")
     details = [f"{p['provider']}: {p.get('error') or p.get('web_read_at')}"
                for p in (cloud or {}).get("providers", []) if p.get("error") or p.get("web_read_at")]
     if details:
@@ -561,7 +564,8 @@ class AgentControlModal(_ModalBase):
             yield Static("", id="c-log", classes="modal-log")
             yield Static("", id="c-msg")
             with Horizontal(classes="modal-row"):
-                yield Button("Read log", id="c-read")
+                yield Button("Log / questions", id="c-read")
+                yield Button("Answer", id="c-answer")
                 yield Button("Send prompt", variant="primary", id="c-send")
                 yield Button("Stop", id="c-stop")
                 yield Button("Kill", variant="error", id="c-kill")
@@ -584,8 +588,32 @@ class AgentControlModal(_ModalBase):
             self.query_one("#c-msg", Static).update("No running agent selected.")
             return
         if bid == "c-read":
-            res = fleet.read_agent_log(t, machine=m, lines=80)
-            self.query_one("#c-log", Static).update(Text(res["text"] if res["ok"] else (res["error"] or "read failed")))
+            from orchestrator import agent_questions
+            res = agent_questions.inspect(t, m)
+            self.question_set = (m, t, res)
+            lines = [res.get("text") or res.get("error") or ""]
+            for idx, q in enumerate(res.get("questions", []), 1):
+                lines.append(f"{idx}. {q['prompt']}")
+                lines.extend(f"   {i}: {value}" for i, value in enumerate(q['options']))
+            if res.get("questions"):
+                lines.append("Enter a JSON array in the prompt field, e.g. [0, 1], then press Answer.")
+            self.query_one("#c-log", Static).update(Text("\n".join(lines)))
+        elif bid == "c-answer":
+            from orchestrator import agent_questions
+            import json
+            host, target, res = getattr(self, "question_set", (None, None, {}))
+            msg = self.query_one("#c-msg", Static)
+            if (host, target) != (m, t) or not res.get("revision"):
+                msg.update("Load this agent's questions first.")
+                return
+            try:
+                answers = json.loads(self.query_one("#c-input", Input).value)
+            except ValueError:
+                msg.update("Enter a JSON array of answers.")
+                return
+            result = agent_questions.answer(t, m, res["revision"], answers)
+            self.question_set = None, None, {}
+            msg.update(Text("Submitted." if result.get("ok") else result.get("error") or "Failed"))
         elif bid == "c-send":
             txt = self.query_one("#c-input", Input).value
             checked = self.query_one("#c-multi", SelectionList).selected
@@ -747,6 +775,7 @@ class DashboardTUI(App):
         Binding("a", "agent_control_modal", "Agents"),
         Binding("s", "schedule_modal", "Schedules"),
         Binding("f", "sort_agents", "Sort agents"),
+        Binding("h", "toggle_column", "Hide/show sorted column"),
         Binding("v", "reverse_agents", "Reverse sort"),
         Binding("d", "cycle_range", "Range 7/30/90d"),
         Binding("r", "refresh_now", "Refresh"),
@@ -761,6 +790,7 @@ class DashboardTUI(App):
         self.initial_tab = initial_tab if initial_tab in {k for k, _ in TAB_ORDER} else "projects"
         self.refresh_enabled = refresh
         self.agent_sort = None
+        self.hidden_columns = set()
         self.agent_desc = False
         self.range_days = 30
         self._stop_event = threading.Event()
@@ -806,7 +836,7 @@ class DashboardTUI(App):
     def reload_views(self, include_live=True) -> None:
         bundle = load_snapshot_bundle(include_live=include_live)
         self.query_one("#view-projects", Static).update(render_projects_text(bundle["projects"]))
-        self._update_group("#view-agents", render_agents_renderables(bundle.get("live_agents"), bundle.get("schedules"), bundle.get("cloud"), self.agent_sort, self.agent_desc))
+        self._update_group("#view-agents", render_agents_renderables(bundle.get("live_agents"), bundle.get("schedules"), bundle.get("cloud"), self.agent_sort, self.agent_desc, self.hidden_columns))
         self._update_group("#view-machines", render_machines_renderables(bundle["machines"]))
         self._update_group("#view-quotas", render_quotas_renderables(bundle["quotas"]))
         self._update_group("#view-usage", render_usage_renderables(bundle["usage"], self.range_days))
@@ -828,6 +858,14 @@ class DashboardTUI(App):
         columns = [None, *fleet.AGENT_COLUMNS]
         self.agent_sort = columns[(columns.index(self.agent_sort) + 1) % len(columns)]
         self.agent_desc = False
+        self.reload_views()
+
+    def action_toggle_column(self):
+        key = self.agent_sort
+        if not key:
+            self.hidden_columns.clear()
+        elif key in self.hidden_columns or len(self.hidden_columns) < len(fleet.AGENT_COLUMNS) - 1:
+            self.hidden_columns.symmetric_difference_update({key})
         self.reload_views()
 
     def action_reverse_agents(self):

@@ -67,8 +67,7 @@ _PAGE = r"""async page => {
       await stop.click({timeout:3000});
       return {ok:true};
     }
-    const text = (await messages.allInnerTexts()).join('\n').trim();
-    return text ? {ok:true,text:text.slice(-30000)} : {ok:false,error:"No session log available"};
+    return {ok:false,error:"Unknown session action"};
   } finally { await tab.close(); }
 }"""
 
@@ -100,6 +99,10 @@ def action(target, op, text=None):
 
     try:
         provider, key = split_target(target)
+        if op == "read":
+            from orchestrator import agent_questions
+
+            return agent_questions.inspect(target, "cloud")
         if op == "kill" or provider == "kiro":
             name = fleet.cloud_agent_name(provider, key)
             attached = fleet._live_named_agent(name)
@@ -113,10 +116,8 @@ def action(target, op, text=None):
                 name = fleet.open_cloud_session(provider, key)["agent_name"]
             if op == "send":
                 return fleet.send_agent_input(name, text, machine="local")
-            if op == "read":
-                return fleet.read_agent_log(name, machine="local")
             return fleet.stop_agent(name, machine="local")
-        if op in ("stop", "read"):
+        if op == "stop":
             return page_action(provider, key, op)
         if op != "send" or not text or not text.strip():
             raise ValueError("A non-empty cloud prompt is required")
