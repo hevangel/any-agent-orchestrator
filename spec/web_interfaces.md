@@ -116,11 +116,17 @@ Gemini (`aao chats gemini`, studied 2026-11-12; `web_chats_gemini.py`). Groups a
 
 The e2e test (`tests/e2e/test_web_chat_list.py`) makes its own chat and a throwaway `aao-e2e-<n>` group (a section on Claude, a project on ChatGPT), and deletes the group at the end.
 
+### Gemini auto-answer concurrency
+
+Run at most one `aao chats gemini auto` invocation per Gemini chat at a time. Coordinate by the chat ID in `/app/<id>` so that a title, URL, and ID for the same chat all count as one chat. Start the next invocation for that chat only after the current one exits. Different chats can run concurrently in separate tabs. Give each concurrent runner a distinct session ID if you use `--session` or `AAO_WEB_SESSION`.
+
+The browser queue serializes individual actions. Polling and answering use separate actions, so two runners on the same chat can both see a question before either answers and then act on different questions. Callers enforce the one-runner rule through coordination.
+
 ## Browser sessions
 
 Targets on the same site and account share one login: `TARGETS[t]["profile"]` (Claude Code shares `claude`, Codex shares `chatgpt`, and Flow shares `gemini`), so they share the named Playwright session `aao-web-<login>` and one Chrome browser process. Profiles are stored outside the repository at `~/.aao/browser-profiles/<login>` by default; `AAO_WEB_PROFILE_DIR` changes the base directory. `aao web login` opens a headed browser and waits for a human to sign in; AAO does not type credentials.
 
-**Multi-agent concurrency (per-tab segregation + FIFO action queue):** Multiple agents can safely drive the same shared Chrome browser simultaneously (for example, Gemini and Flow on `aao-web-gemini`):
+**Multi-agent concurrency (per-tab segregation + FIFO action queue):** Multiple agents can drive separate tabs in the same shared Chrome browser simultaneously (for example, Gemini and Flow on `aao-web-gemini`). For Gemini auto-answer, follow the [one-runner-per-chat rule](#gemini-auto-answer-concurrency).
 - Pass `--session <id>` (on `aao`, `aao web`, `aao flow`, `aao grok`, `aao chats`, `aao code`, `aao codex`) or set `AAO_WEB_SESSION=<id>` to pin an agent to its own persistent tab (`aao-tab:<id>`). Commands without an explicit session automatically receive an isolated ephemeral tab that closes when the command finishes, without disturbing other agents' tabs.
 - All `playwright-cli` interactions serialize through a cross-process FIFO ticket queue under `~/.aao/browser-locks/<login>/` (`AAO_WEB_LOCK_DIR`, with automatic dead-PID and stale-TTL eviction). Long-running operations (`aao web ask`, Flow `generate`, Gemini image/video, ChatGPT image, Flow Music, Muse) split into short locked **Submit → background Poll (`focus=False`) → Collect** phases so hover/keyboard/file-chooser actions never collide while remote generations run in parallel.
 - `aao web tabs [target]` lists open browsers and tracked per-agent tabs. `aao web close` closes only the active `--session` tab (leaving Chrome open while other agent tabs remain) or refuses to close Chrome when other agents' tabs are active unless `--force` is passed.
