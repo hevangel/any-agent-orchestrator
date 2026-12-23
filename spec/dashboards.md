@@ -7,7 +7,7 @@ Static branding in `dashboard/`: `favicon.svg` (preferred), `favicon.ico`, `favi
 | Tab | Source | Module |
 | --- | --- | --- |
 | Projects | `projects/*.json` + `workspace/project-location.json`: GitHub Project link, parent repo, owned submodule tree, external references, per-repo `machine`/`path` checkouts | `projects.py`, [spec/github_project.md](github_project.md#project-configs) |
-| Agents | **Running Agents** combines live local and SSH herdr agents with the latest cloud sessions. Select rows to send or schedule a prompt. Launch new agents and manage schedules below the table. Refresh cloud reads saved Chrome sessions and the provider CLIs. Query live checks herdr. | [Cloud controls](machines.md#cloud-agents-ai-labs), `fleet.py` |
+| Agents | **Running Agents** combines live local and SSH herdr agents with the latest cloud sessions. Select rows to send or schedule a prompt. Launch new agents and manage schedules below the table. Refresh cloud reads saved Chrome sessions headlessly or in a background tab and checks provider CLIs. Query live checks herdr. | [Cloud controls](machines.md#cloud-agents-ai-labs), `fleet.py` |
 | Machines | herdr machines + `config.json` `hosts` + SSH probe (each SSH card tagged `herdr` / `no herdr`) | `machines.py`, `probe.py`, [spec/machines.md](machines.md) |
 | Quotas | CLI status screens → Copilot entitlement API → Z.ai Coding Plan API → quota-cli → Codex logs; web usage pages (Muse, Flow, Gemini) | `quotas.py`, `quota_screens.py`, `web_muse.py`, `web_quota_google.py` |
 | Tokens & cost | local session logs on every machine, priced from the price table | `usage_scan.py`, `usage.py`, `pricing.py` |
@@ -97,3 +97,8 @@ Use `--wait-for-idle` alone to start checking at the next tick. Scheduled timest
 ### Agents page loading
 
 On first load the browser requests `/api/agents/preview` alongside the live `/api/agents` request. The preview uses the most recent complete herdr query held in server memory or the newer machine snapshot, plus the current schedules. No SSH probes run in the preview. Saved rows are labelled while live results arrive. Launch options come from the previous full query or load with the first live response. The cloud list loads independently. Query live always requests a fresh fleet listing. Updating schedules reads only the schedules endpoint.
+
+
+### Running Agents ordering
+
+Status is the first column. Click Status, Machine, Name, Agent, Dir/Repo or Title to sort. Click again to reverse the direction. Empty values stay last. The browser remembers the order across refreshes and reloads. Actions remains a control column. In the TUI, `f` cycles through columns and `v` reverses the order. The CLI accepts `uv run aao agents list --sort status --desc` with `status`, `machine`, `name`, `agent`, `cwd` or `title`.

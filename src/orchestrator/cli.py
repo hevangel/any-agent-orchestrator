@@ -100,15 +100,16 @@ def cmd_agents(args):
         return 0
     if args.op == "list":
         res = fleet.running_agents(machine=args.machine)
+        res["agents"] = fleet.sorted_agents(res["agents"], args.sort, args.desc)
         if args.json:
             print(json.dumps(res, indent=2))
             return 0
         for a in res["agents"]:
-            if a["machine"] == "cloud":
-                print(f"  cloud        {a['session']}  {a['agent']}  {a['status']} {a.get('limit_reset') or ''}  "
-                      f"{a.get('cwd') or ''}  {a['name']}  {a.get('url') or ''}")
-                continue
-            print(f"{a['machine']:12} {a['name'] or a['pane_id'] or '-':20} {a['agent'] or '-':12} {a['status']:10} {a['cwd'] or ''}")
+            status = a.get("status") or ""
+            name = a.get("session") or a.get("name") or a.get("pane_id") or "-"
+            extra = f"  {a['name']}  {a.get('url') or ''}" if a["machine"] == "cloud" else ""
+            print(f"{status:12} {a['machine']:12} {name:20} {a.get('agent') or '-':12} "
+                  f"{a.get('cwd') or ''}  {a.get('title') or ''}  {a.get('limit_reset') or ''}{extra}")
         for m, err in res["errors"].items():
             print(f"! {m}: {err}", file=sys.stderr)
         return 0
@@ -1930,7 +1931,9 @@ def main(argv=None):
     p = sub.add_parser("agents", help="list, read, control, and launch running herdr agents", parents=[json_flag])
     ops = p.add_subparsers(dest="op", required=True)
     o = ops.add_parser("list", help="list running agents across local, SSH and cloud machines", parents=[json_flag])
-    o.add_argument("--machine", help="filter to one machine (local or SSH label)")
+    o.add_argument("--machine", help="filter to one machine (local, cloud or SSH label)")
+    o.add_argument("--sort", choices=["status", "machine", "name", "agent", "cwd", "title"])
+    o.add_argument("--desc", action="store_true", help="sort descending")
     o = ops.add_parser("read", help="tail output from a running agent", parents=[json_flag])
     o.add_argument("target", help="agent name or pane id")
     o.add_argument("--machine", help="machine label (default: local)")

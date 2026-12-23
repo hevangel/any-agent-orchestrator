@@ -371,9 +371,10 @@ def where(item):
     return {"runs_on": None, "machine": None, "connection": None}
 
 
-def sessions(settings=None):
+def sessions(settings=None, *, background=False):
     """Sidebar sections with each session's status, PR state and where it runs."""
-    result = web_chats.session(TARGET, "list", settings=settings)
+    result = (web_chats.run(TARGET, "list", settings=settings, background=True) if background
+              else web_chats.session(TARGET, "list", settings=settings))
     for section in result.get("sections") or []:
         for item in section["items"]:
             if item.get("type") == "code":

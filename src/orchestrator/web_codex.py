@@ -500,10 +500,11 @@ SCRIPT = r"""async page => {
 }"""
 
 
-def run(op, timeout_s=300, **args):
+def run(op, timeout_s=300, *, background=False, **args):
     """One operation in the already open chatgpt.com browser (shared with the chatgpt target)."""
     payload = {"recipe": RECIPE, "op": op, "loginUrl": web.LOGIN_URL, "timeoutMs": timeout_s * 1000, **args}
-    return web.run_script(TARGET, SCRIPT.replace("__CFG__", json.dumps(payload)), timeout_s + 120)
+    runner = web.background_script if background else web.run_script
+    return runner(TARGET, SCRIPT.replace("__CFG__", json.dumps(payload)), timeout_s + 120)
 
 
 def session(op, settings=None, timeout_s=300, **args):

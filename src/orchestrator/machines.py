@@ -246,7 +246,7 @@ def cloud_claude(limit=30):
 
     cached = read_json(STATE_DIR / CLAUDE_CLOUD_FILE)
     if not cached:
-        return [], "not read yet: the claude CLI cannot list cloud sessions; use Read claude.ai (opens your saved claude.ai login)"
+        return [], "not read yet: the claude CLI cannot list cloud sessions; use Read claude with your saved login"
     return (cached.get("tasks") or [])[:limit], None
 
 
@@ -257,9 +257,9 @@ def refresh_claude_cloud():
     from orchestrator import web_code
     from orchestrator.state import STATE_DIR, write_json
 
-    listing = web_code.sessions()
-    if listing.get("ok") is False:
-        return {"ok": False, "error": listing.get("error") or "could not read claude.ai/code"}
+    listing = web_code.sessions(background=True)
+    if not listing.get("ok") or not isinstance(listing.get("sections"), list):
+        return {"ok": False, "error": listing.get("error") or listing.get("reason") or "could not read claude.ai/code"}
     tasks = normalize_claude_web(listing)
     cloud_limits.inspect_sessions("claude", tasks)
     write_json(STATE_DIR / CLAUDE_CLOUD_FILE, {"read_at": datetime.now(timezone.utc).isoformat(), "tasks": tasks})
@@ -277,7 +277,7 @@ def refresh_codex_cloud(listing=None):
     if manual:
         from orchestrator import web_codex
 
-        listing = web_codex.session("threads", timeout_s=120)
+        listing = web_codex.run("threads", timeout_s=120, background=True)
     if not listing.get("ok"):
         return {"ok": False, "error": listing.get("reason") or listing.get("error") or "could not read chatgpt.com Codex"}
     if not any(t.get("runsOn") for t in listing.get("threads") or []):

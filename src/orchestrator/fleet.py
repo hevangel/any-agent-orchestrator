@@ -59,6 +59,26 @@ def list_agents(machine=None):
     return {"agents": rows, "errors": errors, "collected_at": _now().isoformat()}
 
 
+AGENT_COLUMNS = {"status": "Status", "machine": "Machine", "name": "Name", "agent": "Agent",
+                 "cwd": "Dir/Repo", "title": "Title"}
+
+
+def sorted_agents(rows, column=None, descending=False):
+    """Natural ordering by displayed value, keeping missing values last in either direction."""
+    if not column:
+        return rows
+
+    def value(row):
+        if column == "name":
+            return row.get("session") or row.get("name") or row.get("pane_id") or ""
+        return row.get(column) or ""
+
+    def key(row):
+        return tuple(int(part) if part.isdecimal() else part.casefold() for part in re.split(r"(\d+)", value(row)))
+
+    return sorted((row for row in rows if value(row)), key=key, reverse=descending) + [r for r in rows if not value(r)]
+
+
 def running_agents(machine=None):
     """The unified control list, retaining provider-qualified targets for cloud rows."""
     from orchestrator import cloud_control

@@ -244,27 +244,22 @@ def render_machines_text(data) -> Text:
     return Text.from_markup("\n".join(lines))
 
 
-def render_agents_renderables(live_agents=None, schedules=None, cloud=None):
+def render_agents_renderables(live_agents=None, schedules=None, cloud=None, sort=None, descending=False):
     out = []
     live = live_agents or {}
     live_list = live.get("agents") or []
     from orchestrator.cloud_control import rows
     hosted = rows(cloud or {})
     live_tbl = Table(title=f"Running Agents ({len(live_list) + len(hosted)})  [l: launch, a: control]", expand=True, border_style="dim")
-    for col in ("Machine", "Name", "Agent", "Status", "Dir/Repo", "Title"):
-        live_tbl.add_column(col)
-    for a in live_list:
-        live_tbl.add_row(
-            str(a.get("machine") or ""), str(a.get("name") or a.get("pane_id") or ""),
-            str(a.get("agent") or ""), str(a.get("status") or ""),
-            str(a.get("cwd") or ""), str(a.get("title") or ""),
-        )
-    for a in hosted:
-        name = Text(a["session"])
-        if a["url"]:
+    for key, label in fleet.AGENT_COLUMNS.items():
+        live_tbl.add_column(label + ((" ↓" if descending else " ↑") if sort == key else ""))
+    for a in fleet.sorted_agents([*live_list, *hosted], sort, descending):
+        name = Text(a.get("session") or a.get("name") or a.get("pane_id") or "")
+        if a.get("url"):
             name.stylize("link " + a["url"])
-        live_tbl.add_row("cloud", name, a["agent"], Text(a["status"] + " " + (a["limit_reset"] or "")),
-                         Text(a["cwd"] or ""), "")
+        live_tbl.add_row(Text(" ".join(filter(None, (a.get("status"), a.get("limit_reset"))))),
+                         Text(a["machine"]), name, Text(a.get("agent") or ""),
+                         Text(a.get("cwd") or ""), Text(a.get("title") or ""))
     if not live_list and not hosted:
         live_tbl.add_row("—", "no live agents", "", "", "", "")
     details = [f"{p['provider']}: {p.get('error') or p.get('web_read_at')}"
@@ -751,6 +746,8 @@ class DashboardTUI(App):
         Binding("l", "launch_modal", "Launch"),
         Binding("a", "agent_control_modal", "Agents"),
         Binding("s", "schedule_modal", "Schedules"),
+        Binding("f", "sort_agents", "Sort agents"),
+        Binding("v", "reverse_agents", "Reverse sort"),
         Binding("d", "cycle_range", "Range 7/30/90d"),
         Binding("r", "refresh_now", "Refresh"),
         Binding("c", "read_cloud_web", "Read cloud (web)"),
@@ -763,6 +760,8 @@ class DashboardTUI(App):
         super().__init__()
         self.initial_tab = initial_tab if initial_tab in {k for k, _ in TAB_ORDER} else "projects"
         self.refresh_enabled = refresh
+        self.agent_sort = None
+        self.agent_desc = False
         self.range_days = 30
         self._stop_event = threading.Event()
 
@@ -807,7 +806,7 @@ class DashboardTUI(App):
     def reload_views(self, include_live=True) -> None:
         bundle = load_snapshot_bundle(include_live=include_live)
         self.query_one("#view-projects", Static).update(render_projects_text(bundle["projects"]))
-        self._update_group("#view-agents", render_agents_renderables(bundle.get("live_agents"), bundle.get("schedules"), bundle.get("cloud")))
+        self._update_group("#view-agents", render_agents_renderables(bundle.get("live_agents"), bundle.get("schedules"), bundle.get("cloud"), self.agent_sort, self.agent_desc))
         self._update_group("#view-machines", render_machines_renderables(bundle["machines"]))
         self._update_group("#view-quotas", render_quotas_renderables(bundle["quotas"]))
         self._update_group("#view-usage", render_usage_renderables(bundle["usage"], self.range_days))
@@ -824,6 +823,17 @@ class DashboardTUI(App):
 
     def action_tab(self, tab_id: str) -> None:
         self.query_one("#tabs", TabbedContent).active = tab_id
+
+    def action_sort_agents(self):
+        columns = [None, *fleet.AGENT_COLUMNS]
+        self.agent_sort = columns[(columns.index(self.agent_sort) + 1) % len(columns)]
+        self.agent_desc = False
+        self.reload_views()
+
+    def action_reverse_agents(self):
+        self.agent_sort = self.agent_sort or "status"
+        self.agent_desc = not self.agent_desc
+        self.reload_views()
 
     def action_launch_modal(self) -> None:
         self.push_screen(LaunchModal(fleet.launch_options()), lambda _: self.reload_views())
@@ -852,10 +862,8 @@ class DashboardTUI(App):
                 threading.Thread(target=self._run_one_and_reload, args=(collector,), daemon=True).start()
 
     def action_read_cloud_web(self) -> None:
-        """The CLIs cannot list Codex cloud threads or Claude Code cloud sessions: read them from
-        chatgpt.com and claude.ai through the saved browser logins (opens Chrome), like the dashboard's
-        Read chatgpt.com / Read claude.ai buttons."""
-        self.query_one("#status-bar", Static).update("Reading chatgpt.com Codex and claude.ai/code (opens Chrome)…")
+        """Read cloud lists headlessly or through temporary background tabs."""
+        self.query_one("#status-bar", Static).update("Reading Codex, Claude and Antigravity in the background...")
         threading.Thread(target=self._read_cloud_web, daemon=True).start()
 
     def _read_cloud_web(self) -> None:

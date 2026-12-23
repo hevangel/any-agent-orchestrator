@@ -442,13 +442,16 @@ def _recipe(target):
     return RECIPES[target]
 
 
-def run(target, op, timeout_s=120, **args):
+def run(target, op, timeout_s=120, *, background=False, settings=None, **args):
     """Run one chat-list operation in the target's already open session (see web.open_target)."""
     recipe = _recipe(target)
     payload = {"recipe": recipe, "op": op, "loginUrl": web.LOGIN_URL, **args}
     script = {"chatgpt": web_chats_chatgpt.SCRIPT, "grok": web_chats_grok.SCRIPT,
               "gemini": web_chats_gemini.SCRIPT}.get(recipe.get("engine"), SCRIPT)
-    return web.run_script(target, script.replace("__CFG__", json.dumps(payload)), timeout_s)
+    script = script.replace("__CFG__", json.dumps(payload))
+    if background:
+        return web.background_script(target, script, timeout_s, settings=settings)
+    return web.run_script(target, script, timeout_s)
 
 
 def resolve(target, chat):

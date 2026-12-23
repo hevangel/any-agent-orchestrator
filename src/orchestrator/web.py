@@ -713,7 +713,7 @@ def is_open(target):
 # headed browser is already open on the same profile (Chrome cannot open a profile twice) they work in a
 # background tab created over CDP, so the window is not raised and its active tab does not change.
 # `ctx.newPage()` would activate the new tab and bring the window forward. Falls back to newPage().
-QUIET_TAB_JS = r"""async page => {
+QUIET_TAB_JS = r"""async (page, strict = false) => {
   const ctx = page.context();
   try {
     const cdp = await ctx.newCDPSession(page);
@@ -727,8 +727,38 @@ QUIET_TAB_JS = r"""async page => {
       await page.waitForTimeout(100);
     }
   } catch {}
+  if (strict) throw new Error("Chrome could not open a background tab");
   return await ctx.newPage();
 }"""
+
+
+def background_script(target, script, timeout_s=180, settings=None):
+    """Run a read without activating an existing tab or leaving a headless profile open."""
+    with browser_lock(target, op="background-read", ttl_s=timeout_s + 210, settings=settings):
+        ok, opened, error = open_target(target, headed=False, settings=settings, tab=False)
+        if not ok:
+            return {"ok": False, "error": error}
+        try:
+            wrapper = """async root => {
+              const tab = await (__QUIET_TAB__)(root, true);
+              try {
+                const result = await (__READ__)(tab);
+                if (/^Just a moment/i.test(await tab.title().catch(() => ""))) {
+                  return {ok:false, error:"Security verification required. Open the saved browser profile manually, then refresh."};
+                }
+                return result;
+              }
+              finally { await tab.close().catch(() => {}); }
+            }"""
+            result = run_script(target, quiet_tab(wrapper).replace("__READ__", script),
+                                timeout_s=timeout_s, focus=False, use_tab=False)
+            if result.get("error") and "ok" not in result:
+                result["ok"] = False
+            return result
+        finally:
+            if opened != "reused":
+                # The entire open/read/close sequence holds this profile's reentrant lock.
+                _pw(target, "close", timeout=60)
 
 
 def quiet_tab(script):

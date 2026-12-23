@@ -365,12 +365,42 @@ async function refreshSchedulesPanel() {
   if (data.schedules) agentsBundle.schedules = data.schedules;
   renderAgents(agentsBundle, {force:true});
 }
+const agentColumns = [["status","Status"], ["machine","Machine"], ["name","Name"],
+                      ["agent","Agent"], ["cwd","Dir/Repo"], ["title","Title"]];
+const agentCollator = new Intl.Collator(undefined, {numeric:true, sensitivity:"base"});
+let agentOrder = {key:null, direction:1};
+try {
+  const order = JSON.parse(localStorage.getItem("aao-agent-order"));
+  if (agentColumns.some(([key]) => key === order?.key) && [1,-1].includes(order.direction)) agentOrder = order;
+} catch {}
+function agentHeading([key, label]) {
+  const active = agentOrder.key === key;
+  const ascending = agentOrder.direction === 1;
+  return h("th", {scope:"col", "aria-sort":active ? (ascending ? "ascending" : "descending") : "none"},
+    h("button", {class:"price-sort", type:"button", "data-sort":key, "aria-label":"Sort by " + label,
+      onclick:() => {
+        agentOrder = {key, direction:active ? -agentOrder.direction : 1};
+        try { localStorage.setItem("aao-agent-order", JSON.stringify(agentOrder)); } catch {}
+        const old = $("#running-agents .table-wrap");
+        const offset = old.scrollLeft;
+        old.replaceWith(renderLiveAgentsCard().querySelector(".table-wrap"));
+        $("#running-agents .table-wrap").scrollLeft = offset;
+        $("#running-agents [data-sort=" + key + "]").focus({preventScroll:true});
+      }}, label, h("span", {"aria-hidden":"true"}, active ? (ascending ? " ↑" : " ↓") : " ↕")));
+}
 function renderLiveAgentsCard() {
   const live = (agentsBundle && agentsBundle.live) || {};
   const providers = cloudBundle?.providers || [];
   const list = [...(live.agents || []), ...providers.flatMap(p => (p.tasks || []).map(t => ({
     machine: "cloud", agent: p.provider, name: p.provider + ":" + t.id, status: t.state, cwd: t.repo, task: t, webRead:p.web_read_at
   })))];
+  if (agentOrder.key) {
+    const value = a => agentOrder.key === "name" ? (a.task?.title || a.task?.id || a.name || a.pane_id || "") : (a[agentOrder.key] || "");
+    list.sort((a,b) => {
+      const x = value(a), y = value(b);
+      return x && y ? agentOrder.direction * agentCollator.compare(x,y) : Number(!x) - Number(!y);
+    });
+  }
   // Per-machine query errors (an unreachable host, say) are left to the Machines tab.
   const statusEl = h("div", { class: "meta", style: "margin-top:6px" }, agentsNotice);
   const logWrap = h("div", {});
@@ -400,7 +430,7 @@ function renderLiveAgentsCard() {
         " ", h("button", { class: "btn-sm", onclick: () => refreshAgentsPanel() }, "Query live"))),
     renderCloudTools(providers),
     list.length ? h("div", { class: "table-wrap" }, h("table", {},
-      h("tr", {}, ...["", "Machine", "Name", "Agent", "Status", "Dir/Repo", "Title", "Actions"].map(t => h("th", {}, t))),
+      h("tr", {}, ...agentColumns.map(agentHeading), h("th", {scope:"col"}, "Actions")),
       list.map(a => {
         const target = a.name || a.pane_id || "";
         const key = `${a.machine}\0${target}`;
@@ -414,16 +444,15 @@ function renderLiveAgentsCard() {
             renderAgents(agentsBundle, { force: true });
           },
         },
-          h("td", {}, isSel ? "✓" : ""),
+          h("td", {class:a.task ? "wrap" : null}, isSel ? "✓ " : "", a.status || "",
+            a.task?.limit_reset ? h("div", {class:"meta"}, a.task.limit_reset) : null,
+            a.task && a.webRead && Date.now() - Date.parse(a.webRead) > 3600000
+              ? h("div", {class:"meta", title:fmtLocal(a.webRead)}, "Cached") : null),
           h("td", {}, a.machine),
           a.task ? h("td", {class:"wrap"}, a.task.url
             ? h("a", {href:a.task.url, target:"_blank", rel:"noopener", title:target}, a.task.title || a.task.id)
             : a.task.title || a.task.id) : h("td", {}, h("code", {}, target)),
           h("td", {}, a.agent || ""),
-          h("td", {class:a.task ? "wrap" : null}, a.status || "",
-            a.task?.limit_reset ? h("div", {class:"meta"}, a.task.limit_reset) : null,
-            a.task && a.webRead && Date.now() - Date.parse(a.webRead) > 3600000
-              ? h("div", {class:"meta", title:fmtLocal(a.webRead)}, "Cached") : null),
           h("td", { class: "wrap" }, a.cwd || ""),
           h("td", { class: "wrap" }, a.title || ""),
           h("td", {},

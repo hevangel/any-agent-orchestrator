@@ -255,3 +255,53 @@ def test_gemini_download_saves_into_the_directory(monkeypatch, capsys, tmp_path)
 def test_download_is_only_for_gemini(capsys):
     assert cli.main(["chats", "grok", "download", "T"]) == 1
     assert "only for gemini" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("existing", [True, False])
+def test_cloud_read_uses_background_tab_and_closes_only_own_browser(monkeypatch, existing):
+    from contextlib import nullcontext
+    from orchestrator import web
+
+    closed = []
+    monkeypatch.setattr(web, "browser_lock", lambda *a, **kw: nullcontext())
+
+    def open_browser(target, **kwargs):
+        assert kwargs["headed"] is False and kwargs["tab"] is False
+        return True, "reused" if existing else "opened", ""
+
+    def run(target, script, **kwargs):
+        assert "background: true" in script and ")(root, true)" in script
+        assert not kwargs["focus"] and not kwargs["use_tab"]
+        assert "finally { await tab.close()" in script
+        return {"ok": True}
+
+    monkeypatch.setattr(web, "open_target", open_browser)
+    monkeypatch.setattr(web, "run_script", run)
+    monkeypatch.setattr(web, "_pw", lambda target, op, **kw: closed.append(op))
+    assert web.background_script("claude-code-web", "async page => ({ok:true})")["ok"]
+    assert closed == ([] if existing else ["close"])
+
+
+def test_cloud_provider_lists_request_background_reads(monkeypatch, tmp_path):
+    from orchestrator import machines, state, web
+    monkeypatch.setattr(state, "STATE_DIR", tmp_path)
+    calls = []
+
+    def background(target, script, *args, **kwargs):
+        calls.append(target)
+        return {"ok": True, "sections": [], "threads": [{"runsOn": "local"}], "rows": []}
+
+    monkeypatch.setattr(web, "background_script", background)
+    monkeypatch.setattr(web, "open_target", lambda *a, **kw: pytest.fail("interactive browser opened"))
+    assert machines.refresh_cloud_web()["ok"]
+    assert calls == ["codex-cloud", "claude-code-web", "antigravity"]
+
+
+def test_unverified_sidebar_does_not_erase_claude_sessions(monkeypatch, tmp_path):
+    from orchestrator import machines, state, web
+    monkeypatch.setattr(state, "STATE_DIR", tmp_path)
+    cached = tmp_path / machines.CLAUDE_CLOUD_FILE
+    cached.write_text('{"tasks":[{"id":"session_previous"}]}', encoding="utf8")
+    monkeypatch.setattr(web, "background_script", lambda *a, **kw: {"loggedIn": None, "reason": "no sidebar"})
+    assert machines.refresh_claude_cloud() == {"ok": False, "error": "no sidebar"}
+    assert json.loads(cached.read_text())["tasks"][0]["id"] == "session_previous"

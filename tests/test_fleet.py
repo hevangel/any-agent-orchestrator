@@ -428,3 +428,11 @@ def test_agents_preview_uses_latest_snapshot_without_live_calls(tmp_path, monkey
     assert preview["options"] == options and preview["schedules"] == [{"id": "latest"}]
     cache[0]["collected_at"] = "2026-12-23T02:00:00+00:00"
     assert server.agents_preview(cache)["live"] == cache[0]
+
+
+def test_agent_sort_uses_session_names_and_keeps_missing_last():
+    rows = [{"name": "z", "title": "A"}, {"name": "claude:id", "session": "agent10"},
+            {"name": "agent2", "title": "B"}]
+    assert fleet.sorted_agents(rows, "name") == [rows[2], rows[1], rows[0]]
+    assert fleet.sorted_agents(rows, "title", descending=True) == [rows[2], rows[0], rows[1]]
+    assert fleet.sorted_agents(rows, "status") == rows
