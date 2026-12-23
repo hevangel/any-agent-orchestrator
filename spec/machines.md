@@ -61,7 +61,7 @@ Hosted agents run in the provider's VM against a GitHub repo and deliver a diff 
 
 GitHub Copilot's coding agent and Cursor's cloud agents are no longer listed.
 
-**Open in herdr** (a button on every session row; `fleet.open_cloud_session`, `POST /api/cloud/open`) opens the session in a new tab of the local herdr workspace `cloud`, which is created on first use. The tab starts in the home folder, since a cloud session does not use the local folder. Kiro and Claude Code start through `herdr agent start` as a named agent (`cloud-<provider>-<id>`), so they also appear under Running agents and can receive prompts and scheduled prompts:
+**Open in herdr** (a button on every session row; `fleet.open_cloud_session`, `POST /api/cloud/open`, `aao agents open-cloud`, TUI `o`) opens the session in a tab of the local herdr workspace `aao-cloud-agents`, which is created on first use. A workspace labelled `cloud` is not reused. The tab starts in the home folder, since a cloud session does not use the local folder. Kiro and Claude Code start through `herdr agent start` as a named agent (`cloud-<provider>-<id>`), so they also appear under Running agents and can receive prompts and scheduled prompts. Opening the same Kiro or Claude session again reuses that live agent and does not create another tab. If start fails, the tab created for that attempt is closed.
 
 | Provider | Command in the tab |
 | --- | --- |

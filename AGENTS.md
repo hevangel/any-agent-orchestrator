@@ -84,6 +84,11 @@ uv run aao web status --all               # which saved web logins still work
 uv run aao web image chatgpt|flow|gemini|grok|muse --prompt "..." [--reference FILE ...] [--aspect RATIO] [--chat ID] [--out DIR]
 uv run aao web video flow|gemini|grok|muse --prompt "..." [--reference FILE] [--out DIR]
 uv run aao web audio flow-music|grok|muse --prompt "..." [--out DIR]
+uv run aao web comic gemini-notebook --notebook <uuid|url> [--prompt "..."] [--style ...] [--comic-length one_page|medium|long] [--format landscape|portrait]   # start async; prints job id (state/comics/)
+uv run aao web comic gemini-notebook --job <id>   # poll status (generating|ready|downloaded)
+uv run aao web comic gemini-notebook --job <id> --wait [--timeout 1200] [--out DIR]   # wait until ready, then download PDF
+uv run aao web comic gemini-notebook --job <id> --download [--out DIR]   # download when already ready
+uv run aao web comic gemini-notebook --list   # list jobs
 uv run --extra grok-api aao media-serve   # ArtCraft and opt-in Craft AI bridge
 uv run aao web ask claude --chat "<title|id>" --prompt "..."   # continue an existing chat
 uv run aao chats claude|claude-code-web list|sections|search <q>|pin|unpin|move <chat> <section> [--create]|unsection|new-section|delete-section   # chats / Code sessions (web_chats.py)
@@ -104,13 +109,14 @@ uv run aao flow status|projects|new [--title]|read <p> [--type]|download <p> <me
 uv run aao web quota muse|flow|gemini [--json]   # read-only, headless (no window; an already open browser gets a background tab): Muse weekly limit and top-up tokens, Flow credits, Gemini usage limits (also on the Quotas tab)
 uv run aao web library gemini [--type all|media|documents] [--limit N] [--json]   # list Gemini Library documents and media
 uv run aao web download gemini (--item N|TITLE ... | --all) [--limit N] [--out DIR] [--json]   # download media from Gemini Library
-uv run aao web close [--all]              # browsers stay open between commands (AAO_WEB_KEEP_OPEN=0 to close each time)
+uv run aao web close [--all] [--force]    # closes this --session tab (or Chrome when idle / --force; AAO_WEB_KEEP_OPEN=0 closes when idle)
+uv run aao web tabs [target] [--json]     # list open browsers and tracked per-agent tabs (pass --session ID or AAO_WEB_SESSION=ID)
 uv run aao projects list|validate|status <id>      # managed projects (projects/*.json)
 uv run aao projects sync <id> [--dry-run]           # rebuild the owned-repo tree from live .gitmodules
 uv run aao projects setup <id> [--dry-run]          # create/complete the GitHub Project: fields, labels, repos, every issue
 uv run aao serve                          # dashboard at http://127.0.0.1:8765/ + background collectors & schedules
 uv run aao tui [--tab projects|agents|machines|quotas|usage|free|prices] [--no-refresh]   # terminal dashboard (Textual TUI)
-uv run aao agents list|read|send|stop|launch   # live herdr agent control & launching across local/SSH machines
+uv run aao agents list|read|send|stop|launch|open-cloud   # live herdr agent control, launching, and opening a cloud session in aao-cloud-agents
 uv run aao schedules list|add|pause|resume|run|delete|tick   # recurring prompts into running agents: add --prompt .. --to machine:agent (--every N | --cron "0 9 * * 1-5") [--only-when-idle]; never launches (state/schedules.json)
 uv run aao collect [machines|cloud|quotas|usage]   # one collector, summary to stdout (--json for the document)
 uv run aao prices update [--dry-run]      # parse official pricing pages into data/api_prices.json (no LLM)

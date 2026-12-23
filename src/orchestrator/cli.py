@@ -140,6 +140,22 @@ def cmd_agents(args):
         else:
             print(f"launched {res['agent_name']} on {res['machine']} ({res['cwd'] or 'default dir'})")
         return 0
+    if args.op == "open-cloud":
+        try:
+            res = fleet.open_cloud_session(args.provider, args.id or "", title=args.title, url=args.url)
+        except (ValueError, RuntimeError) as exc:
+            if args.json:
+                print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
+            else:
+                print(str(exc), file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(res, indent=2))
+        elif res.get("reused"):
+            print(f"already open in herdr workspace {res['workspace']} as {res.get('agent_name') or res.get('pane_id')}")
+        else:
+            print(f"opened in herdr workspace {res['workspace']}: {res['command']}")
+        return 0
     return 1
 
 
@@ -487,13 +503,204 @@ def _web_library(args):
     return 0
 
 
+def _web_style(args):
+    """`aao web style gemini [list|get|add|edit|delete]`: manage Gemini Nano Banana 3 custom styles."""
+    from orchestrator import web_gemini_styles
+
+    if args.target != "gemini" or args.all:
+        print("Use aao web style gemini [list|get|add|edit|delete]", file=sys.stderr)
+        return 1
+    op = (args.op or "list").strip().lower()
+    if op not in ("list", "get", "add", "edit", "delete"):
+        print("style operation must be list, get, add, edit, or delete", file=sys.stderr)
+        return 1
+    style_ref = args.style_target or args.style
+    timeout_kw = {} if args.timeout is None else {"timeout_s": args.timeout}
+    try:
+        if op == "list":
+            result = web_gemini_styles.list_styles(**timeout_kw)
+        elif op == "get":
+            result = web_gemini_styles.get_style(style_ref, **timeout_kw)
+        elif op == "add":
+            if style_ref:
+                raise ValueError("style add does not take a target style; use --name to set its name")
+            result = web_gemini_styles.add_style(
+                name=args.name,
+                references=args.reference or (),
+                assets=args.asset or (),
+                guidelines=args.guidelines,
+                guidelines_file=args.guidelines_file,
+                colours=args.colours or (),
+                headline_font=args.headline_font,
+                paragraph_font=args.paragraph_font,
+                accent_font=args.accent_font,
+                **timeout_kw,
+            )
+        elif op == "edit":
+            result = web_gemini_styles.edit_style(
+                style_ref,
+                name=args.name,
+                references=args.reference or (),
+                assets=args.asset or (),
+                guidelines=args.guidelines,
+                guidelines_file=args.guidelines_file,
+                colours=args.colours or (),
+                headline_font=args.headline_font,
+                paragraph_font=args.paragraph_font,
+                accent_font=args.accent_font,
+                clear_references=args.clear_references,
+                clear_assets=args.clear_assets,
+                clear_colours=args.clear_colours,
+                remove_fonts=args.remove_font or (),
+                clear_fonts=args.clear_fonts,
+                **timeout_kw,
+            )
+        else:
+            if not args.yes:
+                raise ValueError("style delete requires --yes to confirm deletion")
+            result = web_gemini_styles.delete_style(style_ref, **timeout_kw)
+    except ValueError as exc:
+        result = {"ok": False, "target": "gemini", "reason": str(exc)}
+
+    if args.json:
+        _print(result, True)
+        return 0 if result.get("ok") else 1
+    if not result.get("ok"):
+        print(result.get("reason") or result.get("error") or f"Gemini style {op} failed", file=sys.stderr)
+        return 1
+    if op == "list":
+        styles = result.get("styles") or []
+        if not styles:
+            print("No custom styles in Gemini Library")
+            return 0
+        for item in styles:
+            handle = f"  {item['handle']}" if item.get("handle") else ""
+            print(f"  {item['index']:3d}. {item['name']}{handle}  ({item['id']})")
+        return 0
+    if op == "get":
+        handle = f" ({result['handle']})" if result.get("handle") else ""
+        print(f"{result.get('name') or 'Untitled style'}{handle}  [{result.get('id', '')}]")
+        print(f"  url: {result.get('url', '')}")
+        print(f"  references: {result.get('referencesCount', 0)}, assets: {result.get('assetsCount', 0)}")
+        if result.get("colours"):
+            print(f"  colours: {', '.join(result['colours'])}")
+        return 0
+    if op == "delete":
+        deleted = result.get("deleted") or {}
+        print(f"Deleted style {deleted.get('name') or ''} ({deleted.get('id') or ''})".strip())
+        return 0
+    print(f"{result.get('name') or 'Untitled style'}  {result.get('url', '')}".strip())
+    return 0
+
+
+def _web_comic(args):
+    from orchestrator import web_gemini_notebook
+
+    target = (args.target or "").strip()
+    if args.all or target != "gemini-notebook":
+        print("Use aao web comic gemini-notebook", file=sys.stderr)
+        return 1
+    forbidden = ("reference", "file", "repo", "mode", "expect", "chat", "project", "aspect", "voice",
+                 "resolution", "quality", "duration", "count", "characters", "start_frame", "end_frame",
+                 "lyrics", "instrumental", "song", "item", "limit", "length")
+    if any(getattr(args, name, None) for name in forbidden):
+        print("Comic commands accept --notebook or --job, plus --prompt, --style, --comic-length, --format, "
+              "--timeout, --out, --wait, --download, --list", file=sys.stderr)
+        return 1
+    flow_only = FLOW_MEDIA_OPTIONS + ("lyrics", "length", "instrumental", "song")
+    if any(getattr(args, name) is not None for name in flow_only):
+        print("Flow generation settings do not apply to web comic", file=sys.stderr)
+        return 1
+
+    if args.comic_list:
+        jobs = web_gemini_notebook.list_jobs()
+        if args.json:
+            _print({"ok": True, "target": target, "kind": "comic", "jobs": jobs}, True)
+            return 0
+        if not jobs:
+            print("No comic jobs")
+            return 0
+        for job in jobs:
+            files = job.get("files") or []
+            extra = f"  → {files[0]}" if files else ""
+            print(f"  {job['id']:14} {job.get('status', '?'):12} {job.get('notebook_id', '')}{extra}")
+        return 0
+
+    job_id = (args.job or "").strip()
+    notebook = (args.notebook or "").strip()
+    if job_id and notebook:
+        print("Use either --notebook (start) or --job (status/wait/download), not both", file=sys.stderr)
+        return 1
+    if not job_id and not notebook:
+        print("web comic requires --notebook to start or --job to check (see --list)", file=sys.stderr)
+        return 1
+
+    timeout = 1200 if args.timeout is None else args.timeout
+    if timeout <= 0:
+        print("--timeout must be positive", file=sys.stderr)
+        return 1
+
+    try:
+        if notebook:
+            result = web_gemini_notebook.start_comic(
+                notebook,
+                prompt=args.prompt or "",
+                style=args.style,
+                length=args.comic_length,
+                format=args.format,
+            )
+            if result.get("ok") and args.wait and result.get("job"):
+                out_base = Path(args.out).expanduser().resolve()
+                directory = out_base / f"gemini-notebook-comic-{result['job']}"
+                directory.mkdir(parents=True, exist_ok=True)
+                result = web_gemini_notebook.wait_comic(
+                    result["job"], directory, timeout_s=timeout, download=True,
+                )
+        elif args.download:
+            directory = Path(args.out).expanduser().resolve() / f"gemini-notebook-comic-{job_id}"
+            directory.mkdir(parents=True, exist_ok=True)
+            status = web_gemini_notebook.check_comic(job_id)
+            if not status.get("ok"):
+                result = status
+            elif status.get("status") != "ready" and status.get("status") != "downloaded":
+                result = {**status, "ok": False, "reason": f"comic is {status.get('status')}, not ready to download"}
+            else:
+                result = web_gemini_notebook.download_comic(job_id, directory)
+        elif args.wait:
+            directory = Path(args.out).expanduser().resolve() / f"gemini-notebook-comic-{job_id}"
+            directory.mkdir(parents=True, exist_ok=True)
+            result = web_gemini_notebook.wait_comic(job_id, directory, timeout_s=timeout, download=True)
+        else:
+            result = web_gemini_notebook.check_comic(job_id)
+    except (OSError, ValueError) as exc:
+        result = {"ok": False, "error": str(exc)}
+
+    files = result.get("files") or ([result["path"]] if result.get("path") else [])
+    result = {**result, "target": target, "kind": "comic", "files": files}
+    if not _print(result, args.json):
+        if result.get("job") and result.get("status") == "generating" and notebook and not args.wait:
+            print(f"job {result['job']} (poll: aao web comic gemini-notebook --job {result['job']})")
+        for path in files:
+            print(path)
+        if not result.get("ok"):
+            print(result.get("reason") or result.get("error") or "Web comic failed", file=sys.stderr)
+            url = result.get("url")
+            if url:
+                print(url, file=sys.stderr)
+    return 0 if result.get("ok") else 1
+
+
 def cmd_web(args):
     from orchestrator import drivers, web
 
+    if args.action == "comic":
+        return _web_comic(args)
     if args.action in ("image", "video", "audio"):
         return _web_media(args)
     if args.action in ("library", "download"):
         return _web_library(args)
+    if args.action == "style":
+        return _web_style(args)
     if args.reference:
         print("--reference applies to web video, web image flow and web audio muse", file=sys.stderr)
         return 1
@@ -527,16 +734,46 @@ def cmd_web(args):
             for message in result["messages"]:
                 print(f"\n{message['role']}: {message['text']}")
         return 0 if result.get("ok") else 1
+    if args.action == "tabs":
+        tabs = web.list_tabs(args.target if args.target and not args.all else None)
+        open_now = web.open_sessions()
+        payload = {"open_browsers": sorted(open_now), "tabs": tabs}
+        if args.json:
+            _print(payload, True)
+            return 0
+        any_row = False
+        for login, entries in sorted(tabs.items()):
+            browser_open = f"aao-web-{login}" in open_now
+            if not entries and not browser_open:
+                continue
+            any_row = True
+            state = "open" if browser_open else "closed"
+            print(f"  {login:14} ({state})  {len(entries)} tracked tab(s)")
+            for tid, info in sorted(entries.items()):
+                label = tid.removeprefix("aao-tab:")
+                kind = "ephemeral" if info.get("ephemeral") else "session"
+                print(f"    - {label} [{kind}, pid={info.get('pid')}]")
+        if not any_row:
+            print("  (no open web browsers or tracked agent tabs)")
+        return 0
     targets = list(web.TARGETS) if args.all or not args.target else [args.target]
     if any(target not in web.TARGETS for target in targets):
         print(f"Unknown web target: {args.target}", file=sys.stderr)
         return 1
-    if args.action == "close":  # browsers stay open between commands (AAO_WEB_KEEP_OPEN); close them here
+    if args.action == "close":  # browsers stay open between commands (AAO_WEB_KEEP_OPEN); close tab/browser here
+        force = bool(getattr(args, "force", False))
         names = {web.login_name(t) for t in targets if web.is_open(t)}
+        failed_close = 0
         for name in sorted(names):
-            web.close_target(name)
-            print(f"  closed {name}")
-        return 0
+            ok, _, err = web.close_target(name, force=force)
+            if not ok:
+                print(f"  {name}: {err}", file=sys.stderr)
+                failed_close += 1
+            elif web.current_session() and not force:
+                print(f"  closed tab {web.current_session()} in {name}")
+            else:
+                print(f"  closed {name}")
+        return 1 if failed_close else 0
     failed = 0
     for target in targets:
         if args.action == "login":
@@ -956,6 +1193,7 @@ def _grok_parser(sub):
 
     p = sub.add_parser("grok", help="Grok chat, Imagine generation, and local integrations")
     p.add_argument("--json", action="store_true", help="return structured results for one operation")
+    p.add_argument("--session", help="isolate this agent in its own tab inside the shared Chrome browser (or set AAO_WEB_SESSION)")
     p.set_defaults(func=cmd_grok)
     ops = p.add_subparsers(dest="op", required=True)
     chat = ops.add_parser("chat", help="send a text prompt and print the full reply")
@@ -1244,6 +1482,7 @@ def cmd_media_serve(_args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="aao", description="any-agent-orchestrator tools")
+    parser.add_argument("--session", help="isolate this agent in its own tab inside the shared Chrome browser (or set AAO_WEB_SESSION)")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("collect", help="run collectors and write state/*.json")
@@ -1272,13 +1511,20 @@ def main(argv=None):
     p.set_defaults(func=cmd_prices)
 
     p = sub.add_parser("web", help="Chat and media generation through playwright-cli with saved login profiles")
-    p.add_argument("action", choices=["login", "status", "ask", "close", "image", "video", "audio", "sessions", "read",
-                                      "quota", "library", "download"],
-                   help="sessions/read: list AutoClaw tasks or read one; close: close kept-open browsers; "
+    p.add_argument("action", choices=["login", "status", "ask", "close", "tabs", "image", "video", "audio", "comic", "sessions", "read",
+                                      "quota", "library", "download", "style"],
+                   help="sessions/read: list AutoClaw tasks or read one; close: close this session's tab or kept-open browsers; "
+                        "tabs: list open browsers and tracked per-agent tabs; "
+                        "comic: Gemini Notebook Studio comic — start async or poll with --job (gemini-notebook); "
                         "quota: read the account's usage (muse, flow, gemini); "
-                        "library/download: list or download Gemini or Muse Library items")
-    p.add_argument("target", nargs="?", help="chatgpt, claude, gemini, grok, muse, flow, flow-music, zai, autoclaw, codex-cloud, claude-code-web")
+                        "library/download: list or download Gemini or Muse Library items; "
+                        "style: list, inspect, add, edit, or delete Gemini custom styles")
+    p.add_argument("target", nargs="?", help="chatgpt, claude, gemini, gemini-notebook, grok, muse, flow, flow-music, zai, autoclaw, codex-cloud, claude-code-web")
+    p.add_argument("op", nargs="?", help="style: list, get, add, edit, or delete")
+    p.add_argument("style_target", nargs="?", help="style: ID, URL, @handle, or name for get, edit, or delete")
     p.add_argument("--all", action="store_true")
+    p.add_argument("--session", help="isolate this agent in its own tab inside the shared Chrome browser (or set AAO_WEB_SESSION)")
+    p.add_argument("--force", action="store_true", help="close: force-close the shared Chrome browser even when other agent tabs are open")
     p.add_argument("--prompt")
     p.add_argument("--expect", help="regex the reply must match")
     p.add_argument("--chat", help="ask: continue a chat (id, URL or title); AutoClaw ask/read require an exact title")
@@ -1297,7 +1543,38 @@ def main(argv=None):
     p.add_argument("--start-frame", help="Flow: project image name or media index for a video's first frame")
     p.add_argument("--end-frame", help="Flow: project image name or media index for a video's last frame")
     p.add_argument("--lyrics", help="Flow Music: lyrics to include in the song brief")
-    p.add_argument("--style", help="Flow Music: style to include in the song brief")
+    p.add_argument("--style", help="Flow Music: style to include in the song brief; comic: visual style (default, watercolour, kawaii, fantasy); style: target ID/@handle/name")
+    p.add_argument("--name", help="style: display name")
+    p.add_argument("--asset", action="append", metavar="IMAGE",
+                   help="style: attach a brand/style asset image like a logo or product photo (PNG, JPEG, or WebP)")
+    p.add_argument("--guidelines", help="style: text instructions describing how to use the style and assets")
+    p.add_argument("--guidelines-file", dest="guidelines_file",
+                   help="style: upload a .md, .markdown, or .txt file as style guidelines")
+    p.add_argument("--colour", "--color", action="append", dest="colours", metavar="HEX",
+                   help="style: add a #RRGGBB hex colour to the palette (repeatable)")
+    p.add_argument("--headline-font", dest="headline_font", help="style: font for headlines")
+    p.add_argument("--paragraph-font", "--body-font", dest="paragraph_font", help="style: font for body text / paragraphs")
+    p.add_argument("--accent-font", dest="accent_font", help="style: font for accents")
+    p.add_argument("--clear-references", dest="clear_references", action="store_true",
+                   help="style edit: remove existing reference images")
+    p.add_argument("--clear-assets", dest="clear_assets", action="store_true",
+                   help="style edit: remove existing asset images")
+    p.add_argument("--clear-colours", "--clear-colors", dest="clear_colours", action="store_true",
+                   help="style edit: remove existing palette colours")
+    p.add_argument("--remove-font", dest="remove_font", action="append",
+                   choices=["headlines", "paragraphs", "accent"],
+                   help="style edit: remove a configured font slot (repeatable)")
+    p.add_argument("--clear-fonts", dest="clear_fonts", action="store_true",
+                   help="style edit: remove all configured fonts")
+    p.add_argument("--yes", action="store_true", help="style delete: confirm deleting a custom style")
+    p.add_argument("--comic-length", dest="comic_length",
+                   choices=["one_page", "medium", "long"], help="comic: page count (default: Medium in the UI)")
+    p.add_argument("--format", choices=["landscape", "portrait"], help="comic: page orientation")
+    p.add_argument("--notebook", help="comic: start generation in this notebook (notebook UUID or URL)")
+    p.add_argument("--job", help="comic: job id from a prior start (status; add --wait or --download)")
+    p.add_argument("--list", dest="comic_list", action="store_true", help="comic: list saved jobs in state/comics/")
+    p.add_argument("--wait", action="store_true", help="comic: with --notebook, block until done; with --job, wait and download")
+    p.add_argument("--download", action="store_true", help="comic: with --job, download now if ready (no polling loop)")
     p.add_argument("--length", type=int, help="Flow Music: target length in seconds")
     p.add_argument("--instrumental", action="store_true", default=None, help="Flow Music: request a song without vocals")
     p.add_argument("--song", type=int, help="Flow Music: request versions and download this 1-based result")
@@ -1307,7 +1584,7 @@ def main(argv=None):
     p.add_argument("--type", choices=["all", "media", "documents"], default="all",
                    help="library: filter Gemini library items")
     p.add_argument("--limit", type=int, help="library/download: maximum items to list or download")
-    p.add_argument("--timeout", type=int, help="seconds to wait (ask: 120, image/video/audio: 720)")
+    p.add_argument("--timeout", type=int, help="seconds to wait (ask: 120, image/video/audio: 720, comic --wait: 1200)")
     p.add_argument("-o", "--out", default="downloads", help="image/video/audio: parent directory for saved media")
     p.add_argument("--json", action="store_true", help="media, quota, or AutoClaw status/sessions/read/ask: print structured results")
     p.set_defaults(func=cmd_web)
@@ -1317,6 +1594,7 @@ def main(argv=None):
     p = sub.add_parser("chats", help="chat/session list of a web app: list, search, pin, sections/projects (groups)")
     p.add_argument("target", help="claude (chats), claude-code-web (Code sessions), chatgpt or grok (projects), gemini (notebooks), muse (chats)")
     p.add_argument("--json", action="store_true")
+    p.add_argument("--session", help="isolate this agent in its own tab inside the shared Chrome browser (or set AAO_WEB_SESSION)")
     ops = p.add_subparsers(dest="op", required=True)
     alias = {v: [k, next(p for p, g in PROJECT_ALIASES.items() if g == v), next(n for n, g in NOTEBOOK_ALIASES.items() if g == v)]
              for k, v in SECTION_ALIASES.items()}
@@ -1350,6 +1628,7 @@ def main(argv=None):
 
     p = sub.add_parser("codex", help="Codex on chatgpt.com: threads, read, questions waiting for an answer")
     p.add_argument("--json", action="store_true")
+    p.add_argument("--session", help="isolate this agent in its own tab inside the shared Chrome browser (or set AAO_WEB_SESSION)")
     p.add_argument("--timeout", type=int, default=300)
     ops = p.add_subparsers(dest="op", required=True)
     ops.add_parser("threads", help="sidebar threads and where they run")
@@ -1382,6 +1661,7 @@ def main(argv=None):
 
     p = sub.add_parser("code", help="Claude Code on the web: list, read, prompt and start sessions")
     p.add_argument("--json", action="store_true")
+    p.add_argument("--session", help="isolate this agent in its own tab inside the shared Chrome browser (or set AAO_WEB_SESSION)")
     p.add_argument("--timeout", type=int, default=600, help="seconds to wait for a turn (--wait, wait)")
     ops = p.add_subparsers(dest="op", required=True)
     ops.add_parser("sessions", help="sidebar sessions with status and location (pin/group: aao chats claude-code-web)")
@@ -1409,6 +1689,7 @@ def main(argv=None):
 
     p = sub.add_parser("flow", help="Google Flow projects, characters, settings and downloads")
     p.add_argument("--json", action="store_true")
+    p.add_argument("--session", help="isolate this agent in its own tab inside the shared Chrome browser (or set AAO_WEB_SESSION)")
     p.add_argument("--timeout", type=int, default=180, help="seconds to wait for a Flow result")
     ops = p.add_subparsers(dest="op", required=True)
     ops.add_parser("status", help="is the Google login still good for Flow")
@@ -1543,6 +1824,12 @@ def main(argv=None):
     o.add_argument("--permission", choices=["auto", "yolo"])
     o.add_argument("--model")
     o.add_argument("--name", help="custom herdr agent/workspace label")
+    o = ops.add_parser("open-cloud", help="open a Codex, Claude Code, or Kiro cloud session in herdr workspace aao-cloud-agents",
+                       parents=[json_flag])
+    o.add_argument("provider", choices=["codex", "claude", "kiro"])
+    o.add_argument("id", nargs="?", default="", help="session id (Codex opens its cloud task browser)")
+    o.add_argument("--title", help="tab label")
+    o.add_argument("--url", help="session URL (Claude Code attach)")
     p.set_defaults(func=cmd_agents)
 
     p = sub.add_parser("schedules", help="recurring prompts sent into running herdr agents", parents=[json_flag])
@@ -1570,6 +1857,15 @@ def main(argv=None):
             stream.reconfigure(encoding="utf-8", errors="replace")
     if args.command != "config":
         _first_run_notice()
+    session_name = getattr(args, "session", None)
+    if session_name:
+        from orchestrator import web
+        try:
+            with web.use_session(session_name):
+                return args.func(args) or 0
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
     return args.func(args) or 0
 
 

@@ -1,12 +1,14 @@
 """Generate a song and download its MP3 in the Google Flow Music web app."""
 
 import json
+import time
 from pathlib import Path
 
 from orchestrator import web
 
 TARGET = "flow-music"
-SCRIPT = r"""async page => {
+
+SUBMIT_SCRIPT = r"""async page => {
   const cfg = __CFG__;
   let stage = 'Open Google Flow Music';
   try {
@@ -30,23 +32,37 @@ SCRIPT = r"""async page => {
     await send.press('Enter', { timeout: 15000 });
     const thread = page.locator('[data-mono-thread]');
     await thread.locator('[data-user-bubble]').getByText(cfg.prompt, { exact: true }).waitFor({ timeout: 30000 });
+    return { ok: true, sent: true, url: page.url() };
+  } catch (error) {
+    if (new RegExp(cfg.loginUrl, 'i').test(page.url())) return { ok: false, reason: cfg.loginMessage };
+    return { ok: false, reason: stage + ': ' + String(error.message).split('\n')[0], url: page.url() };
+  }
+}"""
 
-    stage = 'Wait for Flow Music to finish the song';
+POLL_SCRIPT = r"""async page => {
+  const cfg = __CFG__;
+  const thread = page.locator('[data-mono-thread]');
+  const songCards = thread.locator('.render-group-clip [role=button]:not([aria-busy="true"])').filter({
+    has: page.getByRole('button', { name: /^More options for /i, includeHidden: true }),
+  });
+  const count = await songCards.count();
+  const ready = await songCards.nth(cfg.song - 1).isVisible().catch(() => false);
+  const failed = thread.getByText(/^(Song generation failed|Something went wrong\. Please try again\.)/i).first();
+  if (await failed.isVisible().catch(() => false)) {
+    return { ok: false, reason: await failed.innerText(), url: page.url() };
+  }
+  return { ok: true, ready, available: count, url: page.url() };
+}"""
+
+DOWNLOAD_SCRIPT = r"""async page => {
+  const cfg = __CFG__;
+  let stage = 'Download the Flow Music song';
+  try {
+    const thread = page.locator('[data-mono-thread]');
     const songCards = thread.locator('.render-group-clip [role=button]:not([aria-busy="true"])').filter({
       has: page.getByRole('button', { name: /^More options for /i, includeHidden: true }),
     });
     const songCard = songCards.nth(cfg.song - 1);
-    const failed = thread.getByText(/^(Song generation failed|Something went wrong\. Please try again\.)/i).first();
-    try {
-      await songCard.or(failed).first().waitFor({ timeout: cfg.timeoutMs });
-    } catch (error) {
-      const available = await songCards.count();
-      if (!available) throw error;
-      return { ok: false, reason: 'Requested song ' + cfg.song + ', but only ' + available + ' finished', url: page.url() };
-    }
-    if (!await songCard.isVisible()) return { ok: false, reason: await failed.innerText(), url: page.url() };
-
-    stage = 'Download the Flow Music song';
     await songCard.hover();
     await songCard.getByRole('button', { name: /^More options for /i }).click({ timeout: 10000 });
     const download = page.getByRole('menuitem', { name: 'Download', exact: true });
@@ -62,12 +78,13 @@ SCRIPT = r"""async page => {
     await file.saveAs(path);
     return { ok: true, path, url: page.url() };
   } catch (error) {
-    if (new RegExp(cfg.loginUrl, 'i').test(page.url())) return { ok: false, reason: cfg.loginMessage };
     return { ok: false, reason: stage + ': ' + String(error.message).split('\n')[0], url: page.url() };
   } finally {
     await page.keyboard.press('Escape').catch(() => {});
   }
 }"""
+
+SCRIPT = SUBMIT_SCRIPT
 
 
 def generate(prompt, directory, timeout_s=720, *, lyrics=None, style=None, length=None, instrumental=False, song=1):
@@ -98,6 +115,25 @@ def generate(prompt, directory, timeout_s=720, *, lyrics=None, style=None, lengt
     if not ok:
         return {"ok": False, "reason": error or "Could not open Google Flow Music in Chrome"}
     try:
-        return web.run_script(TARGET, SCRIPT.replace("__CFG__", json.dumps(payload), 1), timeout_s + 180)
+        submitted = web.run_script(TARGET, SUBMIT_SCRIPT.replace("__CFG__", json.dumps(payload), 1), 120)
+        if not submitted.get("ok") or not submitted.get("sent"):
+            return submitted
+        poll_script = POLL_SCRIPT.replace("__CFG__", json.dumps({"song": song}), 1)
+        deadline = time.time() + timeout_s
+        available = 0
+        last_url = submitted.get("url", "")
+        while time.time() < deadline:
+            time.sleep(2.5)
+            polled = web.run_script(TARGET, poll_script, 30, focus=False)
+            if not polled.get("ok"):
+                return polled
+            available = polled.get("available", available)
+            last_url = polled.get("url") or last_url
+            if polled.get("ready"):
+                dl_cfg = {"song": song, "directory": payload["directory"]}
+                return web.run_script(TARGET, DOWNLOAD_SCRIPT.replace("__CFG__", json.dumps(dl_cfg), 1), 180)
+        if available:
+            return {"ok": False, "reason": f"Requested song {song}, but only {available} finished", "url": last_url}
+        return {"ok": False, "reason": "Wait for Flow Music to finish the song: timed out", "url": last_url}
     finally:
         web.release(TARGET)

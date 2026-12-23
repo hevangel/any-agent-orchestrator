@@ -218,8 +218,8 @@ def has_profile(settings=None):
 
 
 def _read(target, script, to_row, timeout_s):
-    """Run one read in the shared Google browser: a browser this call opens (headless) is closed again;
-    an already open one is left as it was (the read uses its own tab)."""
+    """Run one read in the shared Google browser: a browser this call opens (headless) is closed again
+    only if no other agent tabs are active; an already open one is left as it was (uses its own tab)."""
     opened = not web.is_open(target)
     if opened:
         ok, _, error = web.open_target(target, headed=False)

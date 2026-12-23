@@ -1,11 +1,12 @@
 """Generate and download an image using the signed-in ChatGPT web composer."""
 
 import json
+import time
 from pathlib import Path
 
 from orchestrator import web
 
-SCRIPT = r"""async page => {
+SUBMIT_SCRIPT = r"""async page => {
   const cfg = __CFG__;
 __CHATGPT_MODE_JS__
   let stage = 'Open ChatGPT';
@@ -36,8 +37,24 @@ __CHATGPT_MODE_JS__
     const previews = page.getByTestId('generated-image-preview');
     const previous = await previews.count();
     await page.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 30000 });
-    stage = 'Wait for ChatGPT to generate the image';
-    await previews.nth(previous).click({ timeout: cfg.timeoutMs });
+    return { ok: true, sent: true, previous, url: page.url() };
+  } catch (error) {
+    return { ok: false, reason: stage + ': ' + String(error.message).split('\n')[0], url: page.url() };
+  }
+}"""
+SUBMIT_SCRIPT = SUBMIT_SCRIPT.replace("__CHATGPT_MODE_JS__", web.CHATGPT_MODE_JS, 1)
+
+POLL_SCRIPT = r"""async page => {
+  const cfg = __CFG__;
+  const preview = page.getByTestId('generated-image-preview').nth(cfg.previous);
+  return { ok: true, ready: await preview.isVisible().catch(() => false), url: page.url() };
+}"""
+
+DOWNLOAD_SCRIPT = r"""async page => {
+  const cfg = __CFG__;
+  let stage = 'Open generated ChatGPT image';
+  try {
+    await page.getByTestId('generated-image-preview').nth(cfg.previous).click({ timeout: 15000 });
     stage = 'Download the ChatGPT image';
     const download = page.getByRole('dialog').getByRole('button', { name: 'Download', exact: true });
     const [file] = await Promise.all([
@@ -50,7 +67,8 @@ __CHATGPT_MODE_JS__
     return { ok: false, reason: stage + ': ' + String(error.message).split('\n')[0], url: page.url() };
   }
 }"""
-SCRIPT = SCRIPT.replace("__CHATGPT_MODE_JS__", web.CHATGPT_MODE_JS, 1)
+
+SCRIPT = SUBMIT_SCRIPT
 
 
 def generate(prompt, directory, timeout_s=720, *, aspect_ratio=None, references=()):
@@ -63,6 +81,22 @@ def generate(prompt, directory, timeout_s=720, *, aspect_ratio=None, references=
     if not ok:
         return {"ok": False, "reason": error}
     try:
-        return web.run_script("chatgpt", SCRIPT.replace("__CFG__", json.dumps(cfg), 1), timeout_s + 120)
+        submitted = web.run_script("chatgpt", SUBMIT_SCRIPT.replace("__CFG__", json.dumps(cfg), 1), 120)
+        if not submitted.get("ok") or not submitted.get("sent"):
+            return submitted
+        previous = submitted["previous"]
+        poll_script = POLL_SCRIPT.replace("__CFG__", json.dumps({"previous": previous}), 1)
+        deadline = time.time() + timeout_s
+        last_url = submitted.get("url", "")
+        while time.time() < deadline:
+            time.sleep(2.0)
+            polled = web.run_script("chatgpt", poll_script, 30, focus=False)
+            if not polled.get("ok"):
+                return polled
+            last_url = polled.get("url") or last_url
+            if polled.get("ready"):
+                dl_cfg = {"previous": previous, "directory": cfg["directory"]}
+                return web.run_script("chatgpt", DOWNLOAD_SCRIPT.replace("__CFG__", json.dumps(dl_cfg), 1), 90)
+        return {"ok": False, "reason": "Wait for ChatGPT to generate the image: timed out", "url": last_url}
     finally:
         web.release("chatgpt")

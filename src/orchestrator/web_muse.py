@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,7 +13,7 @@ from orchestrator import web
 from orchestrator.machines import _run
 
 TARGET = "muse"
-SCRIPT = r"""async page => {
+SUBMIT_SCRIPT = r"""async page => {
   const cfg = __CFG__;
   let stage = 'Open Muse';
   try {
@@ -29,19 +30,35 @@ SCRIPT = r"""async page => {
     stage = 'Send the Muse prompt';
     await composer.fill(cfg.prompt);
     await page.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 30000 });
-    stage = 'Wait for Muse to generate the ' + cfg.kind;
+    return { ok: true, sent: true, url: page.url() };
+  } catch (error) {
+    return { ok: false, reason: stage + ': ' + String(error.message).split('\n')[0], url: page.url() };
+  }
+}"""
+
+POLL_SCRIPT = r"""async page => {
+  const cfg = __CFG__;
+  const choices = page.locator('.hatch-chat-groupable-bubble').filter({ hasText: cfg.filename })
+    .getByTestId('hatch-sandbox-file-card-options');
+  const preview = page.getByLabel(cfg.preview + cfg.filename, { exact: true });
+  const stop = page.getByRole('button', { name: /stop/i }).filter({ visible: true }).first();
+  if (await preview.isVisible().catch(() => false) || await choices.last().isVisible().catch(() => false)) {
+    return { ok: true, ready: true, url: page.url() };
+  }
+  const unavailable = page.locator('[data-hatch-assistant-message-body]').filter({ hasText: cfg.unavailable });
+  if (await unavailable.last().isVisible().catch(() => false) && !await stop.isVisible().catch(() => false)) {
+    return { ok: false, reason: 'Muse reported that ' + cfg.kind + ' generation is unavailable for this request', url: page.url() };
+  }
+  return { ok: true, ready: false, url: page.url() };
+}"""
+
+DOWNLOAD_SCRIPT = r"""async page => {
+  const cfg = __CFG__;
+  let stage = 'Download the Muse ' + cfg.kind;
+  try {
     const choices = page.locator('.hatch-chat-groupable-bubble').filter({ hasText: cfg.filename })
       .getByTestId('hatch-sandbox-file-card-options');
     const preview = page.getByLabel(cfg.preview + cfg.filename, { exact: true });
-    const stop = page.getByRole('button', { name: /stop/i }).filter({ visible: true }).first();
-    const deadline = Date.now() + cfg.timeoutMs;
-    while (Date.now() < deadline && !await preview.isVisible() && !await choices.last().isVisible()) {
-      const unavailable = page.locator('[data-hatch-assistant-message-body]').filter({ hasText: cfg.unavailable });
-      if (await unavailable.last().isVisible() && !await stop.isVisible()) {
-        return { ok: false, reason: 'Muse reported that ' + cfg.kind + ' generation is unavailable for this request' };
-      }
-      await page.waitForTimeout(1200);
-    }
     let download;
     if (await preview.isVisible()) {
       await preview.click();
@@ -50,9 +67,8 @@ SCRIPT = r"""async page => {
       await choices.last().click();
       download = page.getByRole('menuitem', { name: 'Download', exact: true });
     } else {
-      return { ok: false, reason: 'Muse did not return the requested ' + cfg.kind + ' before the timeout', url: page.url() };
+      return { ok: false, reason: 'Muse did not return the requested ' + cfg.kind, url: page.url() };
     }
-    stage = 'Download the Muse ' + cfg.kind;
     const [file] = await Promise.all([
       page.waitForEvent('download', { timeout: 30000 }),
       download.click({ timeout: 10000 }),
@@ -66,6 +82,34 @@ SCRIPT = r"""async page => {
     return { ok: false, reason: stage + ': ' + String(error.message).split('\n')[0], url: page.url() };
   }
 }"""
+
+SCRIPT = SUBMIT_SCRIPT
+
+
+def _run_muse_generation(cfg, timeout_s):
+    ok, _, error = web.open_target(TARGET, headed=True)
+    if not ok:
+        return {"ok": False, "reason": error}
+    try:
+        submitted = web.run_script(TARGET, SUBMIT_SCRIPT.replace("__CFG__", json.dumps(cfg), 1), 120)
+        if not submitted.get("ok") or not submitted.get("sent"):
+            return submitted
+        poll_cfg = {k: cfg[k] for k in ("filename", "preview", "unavailable", "kind")}
+        poll_script = POLL_SCRIPT.replace("__CFG__", json.dumps(poll_cfg), 1)
+        deadline = time.time() + timeout_s
+        last_url = submitted.get("url", "")
+        while time.time() < deadline:
+            time.sleep(2.0)
+            polled = web.run_script(TARGET, poll_script, 30, focus=False)
+            if not polled.get("ok"):
+                return polled
+            last_url = polled.get("url") or last_url
+            if polled.get("ready"):
+                return web.run_script(TARGET, DOWNLOAD_SCRIPT.replace("__CFG__", json.dumps(cfg), 1), 90)
+        return {"ok": False, "reason": f"Muse did not return the requested {cfg['kind']} before the timeout",
+                "url": last_url}
+    finally:
+        web.release(TARGET)
 
 
 def generate_video(prompt, directory, timeout_s=720, *, aspect_ratio=None, references=(), files=()):
@@ -119,13 +163,7 @@ def _generate_tts_audio(prompt, directory, timeout_s, *, voice=None, references=
     cfg = {"prompt": tts_prompt, "directory": directory.as_posix(), "filename": filename, "kind": "audio",
            "preview": "Open generated audio ", "extension": ".mp3", "unavailable": unavailable,
            "timeoutMs": timeout_s * 1000, "references": attachments}
-    ok, _, error = web.open_target(TARGET, headed=True)
-    if not ok:
-        return {"ok": False, "reason": error}
-    try:
-        return web.run_script(TARGET, SCRIPT.replace("__CFG__", json.dumps(cfg), 1), timeout_s + 100)
-    finally:
-        web.release(TARGET)
+    return _run_muse_generation(cfg, timeout_s)
 
 
 def _generate(kind, prompt, directory, timeout_s, *, aspect_ratio=None, references=(), files=()):
@@ -149,13 +187,7 @@ def _generate(kind, prompt, directory, timeout_s, *, aspect_ratio=None, referenc
     cfg = {"prompt": prompt, "directory": directory.as_posix(), "filename": filename, "kind": kind,
            "preview": preview, "extension": extension, "unavailable": unavailable, "timeoutMs": timeout_s * 1000,
            "references": attachments}
-    ok, _, error = web.open_target(TARGET, headed=True)
-    if not ok:
-        return {"ok": False, "reason": error}
-    try:
-        return web.run_script(TARGET, SCRIPT.replace("__CFG__", json.dumps(cfg), 1), timeout_s + 100)
-    finally:
-        web.release(TARGET)
+    return _run_muse_generation(cfg, timeout_s)
 
 
 # ---------------------------------------------------------------- quota (read-only)

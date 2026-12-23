@@ -28,7 +28,7 @@ From the CLI directly:
 
 ```bash
 uv run aao collect [machines|cloud|quotas|usage] [--json]   # run collectors and print summary or JSON
-uv run aao agents list|read|send|stop|launch          # live herdr agent control & launching
+uv run aao agents list|read|send|stop|launch|open-cloud   # live herdr agent control, launching, and cloud sessions
 uv run aao schedules list|add|pause|resume|run|delete # send a prompt into running agents every N minutes or on a cron schedule
 uv run aao projects list|validate|status <id>         # inspect managed projects and GitHub Project status
 uv run aao prices validate|lookup <model>             # query API prices (also: aao prices plans list)

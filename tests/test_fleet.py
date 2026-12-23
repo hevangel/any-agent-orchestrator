@@ -195,6 +195,14 @@ def test_cli_agents_and_schedules_and_tui_machines(tmp_path, monkeypatch, capsys
     out = json.loads(capsys.readouterr().out)
     assert out["agents"][0]["name"] == "a1"
 
+    monkeypatch.setattr(fleet, "open_cloud_session", lambda provider, session_id, title=None, url=None: {
+        "ok": True, "reused": True, "workspace": "aao-cloud-agents", "agent_name": "cloud-kiro-deadbeef",
+        "pane_id": "wC:p1", "command": "kiro-cli chat --resume-id " + session_id,
+    })
+    assert cli.main(["agents", "open-cloud", "kiro", "sess-1", "--json"]) == 0
+    opened = json.loads(capsys.readouterr().out)
+    assert opened["reused"] is True and opened["workspace"] == "aao-cloud-agents"
+
     assert cli.main(["schedules", "add", "--prompt", "Nightly check", "--to", "local:a1", "--every", "120",
                      "--only-when-idle", "--json"]) == 0
     created = json.loads(capsys.readouterr().out)["schedule"]
@@ -248,12 +256,17 @@ def test_send_agents_input_multi_and_cli(monkeypatch, capsys):
 
 def test_open_cloud_session_reuses_or_creates_the_cloud_workspace(monkeypatch):
     calls, started = [], []
+    live_agents = []
 
     def fake_herdr(machine, *args, timeout=60):
         calls.append(args)
+        if args[:2] == ("agent", "list"):
+            return True, {"result": {"agents": list(live_agents)}}, None
         if args[:2] == ("workspace", "list"):
-            return True, {"result": {"workspaces": [{"label": "aao", "workspace_id": "wB"}] + (
-                [{"label": "cloud", "workspace_id": "wC"}] if have_cloud else [])}}, None
+            return True, {"result": {"workspaces": [
+                {"label": "aao", "workspace_id": "wB"},
+                {"label": "cloud", "workspace_id": "wOld"},
+            ] + ([{"label": "aao-cloud-agents", "workspace_id": "wC"}] if have_cloud else [])}}, None
         if args[:2] == ("workspace", "create"):
             return True, {"result": {"workspace": {"workspace_id": "wC"}, "tab": {"tab_id": "wC:t1"},
                                      "root_pane": {"pane_id": "wC:p1"}}}, None
@@ -269,11 +282,13 @@ def test_open_cloud_session_reuses_or_creates_the_cloud_workspace(monkeypatch):
 
     have_cloud = False
     res = fleet.open_cloud_session("kiro", "05762b6c-bf37-439b-8ea5-23fa9a3b183e", title="Remote session")
-    assert res["workspace_id"] == "wC" and res["pane_id"] == "wC:p1"
-    assert any(c[:2] == ("workspace", "create") and "cloud" in c for c in calls)
+    assert res["workspace_id"] == "wC" and res["pane_id"] == "wC:p1" and res["reused"] is False
+    assert any(c[:2] == ("workspace", "create") and "aao-cloud-agents" in c for c in calls)
+    assert not any(c[:2] == ("tab", "create") and "wOld" in c for c in calls)
     assert ("tab", "rename", "wC:t1", "Remote session") in calls
     assert started[-1][:3] == ("kiro", "wC:p1", ["chat", "--resume-id", "05762b6c-bf37-439b-8ea5-23fa9a3b183e",
                                                  "--trust-workspace"])
+    assert started[-1][3] == "cloud-kiro-9a3b183e"
 
     have_cloud = True
     calls.clear()
@@ -283,3 +298,37 @@ def test_open_cloud_session_reuses_or_creates_the_cloud_workspace(monkeypatch):
 
     res = fleet.open_cloud_session("codex", "", title="Codex cloud")
     assert res["agent_name"] is None and any(c[:2] == ("pane", "run") and "codex cloud" in c for c in calls)
+
+    live_agents.append({"name": "cloud-kiro-9a3b183e", "pane_id": "wC:p1", "workspace_id": "wC"})
+    calls.clear()
+    started.clear()
+    res = fleet.open_cloud_session("kiro", "05762b6c-bf37-439b-8ea5-23fa9a3b183e", title="Remote session")
+    assert res["reused"] is True and res["pane_id"] == "wC:p1" and res["agent_name"] == "cloud-kiro-9a3b183e"
+    assert not started and not any(c[:2] in (("tab", "create"), ("workspace", "create")) for c in calls)
+
+
+def test_open_cloud_session_closes_the_tab_when_start_fails(monkeypatch):
+    calls = []
+
+    def fake_herdr(machine, *args, timeout=60):
+        calls.append(args)
+        if args[:2] == ("agent", "list"):
+            return True, {"result": {"agents": []}}, None
+        if args[:2] == ("workspace", "list"):
+            return True, {"result": {"workspaces": [{"label": "aao-cloud-agents", "workspace_id": "wC"}]}}, None
+        if args[:2] == ("tab", "create"):
+            return True, {"result": {"tab": {"tab_id": "wC:t9"}, "root_pane": {"pane_id": "wC:p9"}}}, None
+        return True, {}, None
+
+    monkeypatch.setattr(drivers, "_herdr", fake_herdr)
+    monkeypatch.setattr(drivers, "start_interactive",
+                        lambda *a, **k: (None, '{"error":{"code":"agent_name_taken","message":"agent name cloud-kiro-9a3b183e is already used"}}', "", []))
+    real_settings = fleet.config.Settings
+    monkeypatch.setattr(fleet.config, "Settings", lambda: real_settings(env={}))
+
+    try:
+        fleet.open_cloud_session("kiro", "05762b6c-bf37-439b-8ea5-23fa9a3b183e", title="Remote session")
+        raise AssertionError("expected start failure")
+    except RuntimeError as exc:
+        assert str(exc) == "agent name cloud-kiro-9a3b183e is already used"
+    assert ("tab", "close", "wC:t9") in calls

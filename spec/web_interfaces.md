@@ -19,7 +19,8 @@ The implemented targets and their command surfaces are listed below. Web UIs cha
 | --- | --- | --- |
 | Grok | `https://grok.com/` | Chat turns and projects; Imagine image/video generation, saved @references, Draw, and Agent canvases; Grok-only CDP attach. Bot support is not implemented. |
 | Muse | `https://muse.ai/` | Browser login/status, chat turn extraction (`aao web ask muse`, `aao chats muse list\|search\|read`), image/video/audio generation (up to 9 image references, `--file` video/audio inputs, `--aspect`, `--voice` direct TTS), Library listing/download (`aao web library\|download muse`), and usage quota (`aao web quota muse`). |
-| Gemini | `https://gemini.google.com/app` | Chat and Task turns, local file and GitHub-repository attachments, chat list/notebooks, image/video generation, library listing/downloads (`aao web library gemini`, `aao web download gemini`), and the usage quota (`aao web quota gemini`: current and weekly limits from `gemini.google.com/usage` plus the Google AI credits balance, also on the Quotas tab). |
+| Gemini | `https://gemini.google.com/app` | Chat and Task turns, local file and GitHub-repository attachments, chat list/notebooks, image/video generation, library listing/downloads (`aao web library gemini`, `aao web download gemini`), Nano Banana 3 custom styles (`aao web style gemini list\|get\|add\|edit\|delete`), and the usage quota (`aao web quota gemini`: current and weekly limits from `gemini.google.com/usage` plus the Google AI credits balance, also on the Quotas tab). |
+| Gemini Notebook | `https://notebook.google.com/` | Studio Comics (`web_gemini_notebook.py`, Gemini profile): **start** with `aao web comic gemini-notebook --notebook <uuid\|url>` (clicks **Comics**, **Generate now**, returns a **job** id in `state/comics/`); **poll** with `--job <id>`; **wait and download** the PDF with `--job <id> --wait` (or `--download` when status is ready). Sources must already be in the notebook. Generation often takes several minutes. |
 | Claude web | `https://claude.ai/new` | Chat turns and chat list/sections through Playwright. |
 | Claude Code on the web | `https://claude.ai/code` | Sessions and beta projects through `aao code`; shares the Claude browser profile. |
 | ChatGPT | `https://chatgpt.com/` | Chat turns, chat list/projects, image generation. |
@@ -115,7 +116,14 @@ The e2e test (`tests/e2e/test_web_chat_list.py`) makes its own chat and a throwa
 
 ## Browser sessions
 
-Targets on the same site and account share one login: `TARGETS[t]["profile"]` (Claude Code shares `claude`, Codex shares `chatgpt`, and Flow shares `gemini`), so they share the named Playwright session `aao-web-<login>`. Profiles are stored outside the repository at `~/.aao/browser-profiles/<login>` by default; `AAO_WEB_PROFILE_DIR` changes the base directory. `aao web login` opens a headed browser and waits for a human to sign in; AAO does not type credentials. Commands reuse an open browser and leave it open; `aao web close [t|--all]` closes it, and `AAO_WEB_KEEP_OPEN=0` closes it after each command. `AAO_WEB_HEADED=0` requests a headless browser; web quota reads (`aao web quota`, the Quotas collector) are always headless when they open the browser themselves, and in a browser that is already open they work in a background tab (`web.quiet_tab`: CDP `Target.createTarget` with `background: true`) so no window is raised. `AAO_WEB_BROWSER` selects the browser (set it to `chrome` to use installed Chrome). Do not run two commands against the same browser at once. Only Grok has a separate CDP attach command. playwright-cli `run-code` has no `URL` global outside `page.evaluate`: parse `page.url()` by hand.
+Targets on the same site and account share one login: `TARGETS[t]["profile"]` (Claude Code shares `claude`, Codex shares `chatgpt`, and Flow shares `gemini`), so they share the named Playwright session `aao-web-<login>` and one Chrome browser process. Profiles are stored outside the repository at `~/.aao/browser-profiles/<login>` by default; `AAO_WEB_PROFILE_DIR` changes the base directory. `aao web login` opens a headed browser and waits for a human to sign in; AAO does not type credentials.
+
+**Multi-agent concurrency (per-tab segregation + FIFO action queue):** Multiple agents can safely drive the same shared Chrome browser simultaneously (for example, Gemini and Flow on `aao-web-gemini`):
+- Pass `--session <id>` (on `aao`, `aao web`, `aao flow`, `aao grok`, `aao chats`, `aao code`, `aao codex`) or set `AAO_WEB_SESSION=<id>` to pin an agent to its own persistent tab (`aao-tab:<id>`). Commands without an explicit session automatically receive an isolated ephemeral tab that closes when the command finishes, without disturbing other agents' tabs.
+- All `playwright-cli` interactions serialize through a cross-process FIFO ticket queue under `~/.aao/browser-locks/<login>/` (`AAO_WEB_LOCK_DIR`, with automatic dead-PID and stale-TTL eviction). Long-running operations (`aao web ask`, Flow `generate`, Gemini image/video, ChatGPT image, Flow Music, Muse) split into short locked **Submit → background Poll (`focus=False`) → Collect** phases so hover/keyboard/file-chooser actions never collide while remote generations run in parallel.
+- `aao web tabs [target]` lists open browsers and tracked per-agent tabs. `aao web close` closes only the active `--session` tab (leaving Chrome open while other agent tabs remain) or refuses to close Chrome when other agents' tabs are active unless `--force` is passed.
+- `playwright-cli` runs anchored to the AAO repository root (`AAO_WEB_STATE_DIR` overrides it), so agents invoking `aao` from any working directory connect to the same browser daemon and queue.
+- `AAO_WEB_HEADED=0` requests a headless browser; web quota reads (`aao web quota`, the Quotas collector) are always headless when they open the browser themselves, and in a browser that is already open they work in a background tab (`web.quiet_tab`: CDP `Target.createTarget` with `background: true`) so no window is raised. `AAO_WEB_BROWSER` selects the browser (set it to `chrome` to use installed Chrome). Only Grok has a separate CDP attach command. playwright-cli `run-code` has no `URL` global outside `page.evaluate`: parse `page.url()` by hand.
 
 ## Claude Code on the web (`src/orchestrator/web_code.py`)
 
@@ -200,8 +208,8 @@ Use `--count` from 1 to 4 and `--aspect` for either media type. `--quality` sele
 
 ### Page notes
 
-- Home: project cards `a[href^='/project/<id>']` with "Edit project title" and "Delete project" buttons; "New project" creates one and the URL becomes `/project/<id>`. Delete asks "Are you sure ... permanently deleted" with a `Delete project` button.
-- Project page: media in `flow-grid-tile-container > flow-<type>-tile`; the title is an always-present `textbox "Editable text"` (an h1 only while not edited); a populated project shows the agent panel on the right, an empty one shows the box at the bottom. Clicking a tile opens a viewer without changing the URL.
+- Home: opens on the `Quick flows` tab (`button[role="tab"]` for `Quick flows` / `Projects` / `Academy`). `homeReady` switches to the `Projects` tab when `New project` is not yet visible. Project cards `a[href^='/project/<id>']` expose "Edit project title" and "Delete project" buttons; "New project" creates one and the URL becomes `/project/<id>`. Delete asks "Are you sure ... permanently deleted" with a `Delete project` button.
+- Project page: media in `flow-grid-tile-container > flow-<type>-tile` (tile action buttons `Favourite`, `Reuse prompt`, `Download`, `Animate`, `More options`, `Expand` are excluded when reading tile names); view filter buttons (`All media`, `Characters`, `Scenes`, `Uploads`) sit in the top icon toolbar as `button[aria-label="..."]` (with legacy `Project navigation` fallback); the title is an always-present `textbox "Editable text"` (an h1 only while not edited); a populated project shows the agent panel on the right, an empty one shows the box at the bottom. Clicking a tile opens a viewer without changing the URL.
 - Upload opens Flow's file chooser once per file. The driver checks for a newly visible tile with the uploaded file's name and thumbnail, including when the virtualized grid keeps the same number of tiles.
 - Characters: `new-character`, `edit-character` and `read-character` drive the project's character builder; see [Flow characters](#flow-characters). `characters` lists a project's saved characters.
 - A cookie banner ("flow.google.com uses cookies") overlaps the bottom; the driver presses `No thanks`.
@@ -308,6 +316,25 @@ For video, `--reference IMAGE` (also `--image IMAGE`) accepts local PNG, JPEG, o
 The CLI and ArtCraft use the same browser drivers. Gemini opens **Upload and tools → Upload files** and waits for the attachment chip before sending. Flow switches to **Ingredients** and checks that each uploaded image appears in the prompt. Grok waits for the first-frame preview, and Muse waits for its attachment controls before sending.
 
 For audio, sign in once with `aao web login <target>`. Grok chat accepts a request for a specific downloadable WAV and can use its sandbox to render the audio. AAO saves the file from the inline audio player. Muse's direct audio requests reported unavailable in testing. AAO requests a short video with sound and exports its soundtrack as MP3 using FFmpeg on `PATH`. Flow Music creates a song in a new session and downloads it as MP3. The driver uses keyboard activation for **Send** so the cookie banner can stay open.
+
+## Gemini custom styles (Nano Banana 3)
+
+```sh
+uv run aao web style gemini list --json
+uv run aao web style gemini get @mybrand --json
+uv run aao web style gemini add --name "My Brand" --reference mood.png --asset logo.png --guidelines "Use crisp lines." --colour "#1A73E8" --headline-font "Roboto" --json
+uv run aao web style gemini edit @mybrand --colour "#FF5500" --paragraph-font "Inter" --accent-font "Lora" --json
+uv run aao web style gemini delete @mybrand --yes --json
+```
+
+Custom styles live under **Styles** in Gemini Library (`https://gemini.google.com/library`, `web_gemini_styles.py`). Each style supports:
+
+- **Name & `@handle`**: Display name (`--name`), which generates the `@handle` used in Gemini image/chat prompts.
+- **References** (`--reference IMAGE`, repeatable; `--clear-references` on `edit`): PNG, JPEG, or WebP inspiration images.
+- **Assets** (`--asset IMAGE`, repeatable; `--clear-assets` on `edit`): PNG, JPEG, or WebP brand/style elements such as logos or product photos.
+- **Guidelines** (`--guidelines TEXT` or `--guidelines-file PATH` for `.md`, `.markdown`, or `.txt`): Instructions describing how to apply the style and assets.
+- **Colours** (`--colour` / `--color HEX`, repeatable; `--clear-colours` on `edit`): `#RRGGBB` hex palette entries.
+- **Fonts** (`--headline-font`, `--paragraph-font` / `--body-font`, `--accent-font`, `--remove-font`, `--clear-fonts`): Font selections for headlines, body text, and accents.
 
 ## ArtCraft generation via AAO
 

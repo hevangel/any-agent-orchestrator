@@ -11,12 +11,17 @@ repository: they hold session cookies. Logins are always done by a human in the 
 this module never types credentials.
 """
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+import ctypes
 import json
 import os
 import re
 import tempfile
+import threading
 import time
 from pathlib import Path
+from uuid import uuid4
 
 from orchestrator.config import Settings
 from orchestrator.machines import _run
@@ -159,12 +164,20 @@ TARGETS = {
              "busy": ["button[aria-label^='Stop']"],
              "chat": True},
     # Google Flow (video/image studio, aao flow / web_flow.py): same Google account, so it shares the
-    # gemini profile and browser session. Not a chat: only the login check (home has "New project").
+    # gemini profile and browser session. Not a chat: only the login check (home has the "Projects" tab
+    # or "New project").
     "flow": {"url": "https://flow.google.com/", "profile": "gemini",
-             "composer": ["button:has-text('New project')", "button[aria-label='Add media menu']",
-                          "button:has-text('Add ingredients')"],  # home, or a project page left open
+             "composer": ["button[role='tab']:has-text('Projects')", "button:has-text('New project')",
+                          "button[aria-label='Add media menu']", "button:has-text('Add ingredients')"],  # home, or a project page left open
              "settle": 12000,  # the home page loads slowly
              "chat": False},
+    # Gemini Notebook Studio (web_gemini_notebook.py, `aao web comic gemini-notebook`): same Google account as
+    # gemini.google.com; comics and other Studio outputs live on notebook.google.com.
+    "gemini-notebook": {"url": "https://notebook.google.com/",
+                        "profile": "gemini",
+                        "composer": ["button:has-text('Create notebook')", "button:has-text('Comics')"],
+                        "pace": {"pause": [700, 1600], "key": [45, 140], "hold": [60, 160], "pasteOver": 400},
+                        "chat": False},
     "flow-music": {"url": "https://www.flowmusic.app/",
                    "composer": ["[aria-label='Chat message']"], "chat": False},
     "dreamina": {"url": "https://dreamina.capcut.com/ai-tool/home",
@@ -345,6 +358,7 @@ __CHATGPT_MODE_JS__
     for (let i = 0; i < 20 && !(ok = await sent()); i++) await page.waitForTimeout(500);
   }
   if (!ok) return JSON.stringify({ loggedIn: true, ok: false, url: page.url(), stage: 'send', reason: 'message was not sent' });
+  if (cfg.submitOnly) return JSON.stringify({ loggedIn: true, ok: true, sent: true, url: page.url(), repliesBefore, started });
 
   // 2. wait for the reply: a new assistant turn, no busy marker, and text unchanged over two polls
   const deadline = started + cfg.timeoutMs;
@@ -379,16 +393,257 @@ __CHATGPT_MODE_JS__
 }"""
 PAGE_SCRIPT = PAGE_SCRIPT.replace("__CHATGPT_MODE_JS__", CHATGPT_MODE_JS, 1)
 
+# Non-intrusive single poll of an already-submitted chat turn (no focus steal, ~100ms).
+PAGE_POLL_SCRIPT = r"""async page => {
+  const cfg = __CFG__;
+  if (/google\.com\/sorry/.test(page.url()))
+    return JSON.stringify({ loggedIn: true, ok: false, done: true, blocked: true, url: page.url(),
+                            reason: 'Google is showing its "unusual traffic" check; a human must clear it in the browser' });
+  const count = sel => sel ? page.locator(sel).count() : Promise.resolve(0);
+  const anyVisible = async sels => {
+    for (const s of sels || []) if (await page.locator(s).first().isVisible().catch(() => false)) return true;
+    return false;
+  };
+  const lastReply = () => page.evaluate(({ sel, strip }) => {
+    const all = document.querySelectorAll(sel);
+    if (!all.length) return '';
+    const copy = all[all.length - 1].cloneNode(true);
+    for (const s of strip || []) copy.querySelectorAll(s).forEach(e => e.remove());
+    return (copy.innerText || copy.textContent || '').trim();
+  }, { sel: cfg.assistant, strip: cfg.strip });
+
+  if (!cfg.assistant) {
+    const reply = await page.locator('body').innerText();
+    const matched = cfg.expect ? new RegExp(cfg.expect).test(reply) : true;
+    return JSON.stringify({ loggedIn: true, done: matched, ok: matched, url: page.url(), reply, mode: 'body' });
+  }
+  if (await count(cfg.assistant) <= cfg.repliesBefore)
+    return JSON.stringify({ loggedIn: true, done: false, stage: 'waiting for reply', url: page.url() });
+  if (await anyVisible(cfg.busy))
+    return JSON.stringify({ loggedIn: true, done: false, stage: 'streaming', busy: true, url: page.url() });
+  const reply = await lastReply();
+  const status = cfg.status ? await page.locator(cfg.status).last().innerText().then(s => s.trim(), () => null) : null;
+  return JSON.stringify({ loggedIn: true, done: false, stage: 'settling', busy: false, reply, url: page.url(),
+                          ...(status ? { taskStatus: status } : {}) });
+}"""
+
+_SESSION_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+_SESSION_CTX = ContextVar("aao_web_session", default=None)
+_AUTO_TAB_CTX = ContextVar("aao_web_auto_tab", default=None)
+_LOCK_LOCAL = threading.local()
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def sanitize_session(name):
+    if name is None:
+        return None
+    text = str(name).strip()
+    if not text:
+        return None
+    if not _SESSION_RE.fullmatch(text):
+        raise ValueError(f"invalid --session name {name!r}: use 1-64 characters from A-Z, a-z, 0-9, '_', '-', '.'")
+    return text
+
+
+def current_session(explicit=None):
+    """Named multi-agent tab session from explicit arg, CLI context, or AAO_WEB_SESSION."""
+    if explicit is not None:
+        return sanitize_session(explicit)
+    active = _SESSION_CTX.get()
+    if active:
+        return active
+    return sanitize_session(os.environ.get("AAO_WEB_SESSION"))
+
+
+def set_session(name):
+    return _SESSION_CTX.set(sanitize_session(name))
+
+
+@contextmanager
+def use_session(name):
+    token = set_session(name)
+    try:
+        yield current_session()
+    finally:
+        _SESSION_CTX.reset(token)
+
+
+def active_tab_id(explicit=None):
+    """The tab tag for the current agent command, or None when running untabbed (e.g. login)."""
+    sid = current_session(explicit)
+    if sid:
+        return f"aao-tab:{sid}"
+    return _AUTO_TAB_CTX.get()
+
+
+def is_ephemeral_tab(tab_id=None):
+    tid = tab_id if tab_id is not None else active_tab_id()
+    return bool(tid and tid.startswith("aao-tab:auto-"))
 
 
 def _settings():
     return Settings()
 
 
+def _lock_root(settings=None):
+    s = settings or _settings()
+    base = os.path.expanduser(s.get("AAO_WEB_LOCK_DIR", "~/.aao/browser-locks"))
+    path = Path(base)
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _pid_alive(pid):
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    if pid == os.getpid():
+        return True
+    if os.name == "nt":
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            # ERROR_ACCESS_DENIED (5) means the process exists under another privilege level.
+            return ctypes.GetLastError() == 5
+        try:
+            code = ctypes.c_ulong(0)
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return True
+            return code.value == STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _lock_depths():
+    depths = getattr(_LOCK_LOCAL, "depths", None)
+    if depths is None:
+        depths = {}
+        _LOCK_LOCAL.depths = depths
+    return depths
+
+
+@contextmanager
+def browser_lock(target, op="run", wait_timeout_s=600, ttl_s=180, settings=None):
+    """Cross-process FIFO queue per shared browser login so UI actions and playwright-cli calls
+    never overlap, while long server-side waits happen outside the lock. Re-entrant per thread."""
+    login = login_name(target)
+    depths = _lock_depths()
+    if depths.get(login, 0) > 0:
+        depths[login] += 1
+        try:
+            yield
+        finally:
+            depths[login] -= 1
+        return
+
+    queue_dir = _lock_root(settings) / login
+    queue_dir.mkdir(parents=True, exist_ok=True)
+    ticket_name = f"{time.time_ns():020d}-{os.getpid()}-{uuid4().hex[:8]}.ticket"
+    ticket_path = queue_dir / ticket_name
+    payload = json.dumps({
+        "pid": os.getpid(),
+        "created_at": time.time(),
+        "ttl_s": float(ttl_s),
+        "op": op,
+        "tab": active_tab_id(),
+    })
+    with open(ticket_path, "x", encoding="utf-8") as handle:
+        handle.write(payload)
+
+    deadline = time.time() + float(wait_timeout_s)
+    acquired = False
+    try:
+        while True:
+            tickets = sorted(queue_dir.glob("*.ticket"), key=lambda p: p.name)
+            if not tickets or tickets[0].name == ticket_name:
+                acquired = True
+                break
+            head = tickets[0]
+            evicted = False
+            try:
+                info = json.loads(head.read_text(encoding="utf-8"))
+                pid = info.get("pid")
+                created = float(info.get("created_at", 0))
+                head_ttl = float(info.get("ttl_s", ttl_s))
+                if not _pid_alive(pid) or (time.time() - created) > head_ttl:
+                    head.unlink(missing_ok=True)
+                    evicted = True
+            except FileNotFoundError:
+                evicted = True
+            except (ValueError, OSError):
+                # Corrupt or partially written ticket: evict only if older than 5s.
+                try:
+                    if time.time() - head.stat().st_mtime > 5:
+                        head.unlink(missing_ok=True)
+                        evicted = True
+                except OSError:
+                    evicted = True
+            if evicted:
+                continue
+            if time.time() >= deadline:
+                raise TimeoutError(f"timed out waiting for browser queue on {login!r} ({op})")
+            time.sleep(0.08)
+
+        depths[login] = 1
+        try:
+            yield
+        finally:
+            depths[login] = 0
+    finally:
+        if acquired or ticket_path.exists():
+            ticket_path.unlink(missing_ok=True)
+
+
+def _tabs_path(target, settings=None):
+    return _lock_root(settings) / f"{login_name(target)}.tabs.json"
+
+
+def _read_tabs(target, settings=None, *, prune_dead=True):
+    path = _tabs_path(target, settings)
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        tabs = raw if isinstance(raw, dict) else {}
+    except (FileNotFoundError, ValueError, OSError):
+        tabs = {}
+    if not prune_dead:
+        return tabs
+    alive = {}
+    for tid, info in tabs.items():
+        if not isinstance(info, dict):
+            continue
+        if info.get("ephemeral") and not _pid_alive(info.get("pid")):
+            continue
+        alive[tid] = info
+    return alive
+
+
+def _write_tabs(target, tabs, settings=None):
+    path = _tabs_path(target, settings)
+    tmp = path.with_suffix(f".{os.getpid()}.{uuid4().hex[:6]}.tmp")
+    tmp.write_text(json.dumps(tabs, indent=1), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def list_tabs(target=None, settings=None):
+    """Return known tracked agent tabs per login (pruning dead ephemeral processes)."""
+    logins = [login_name(target)] if target else sorted({login_name(t) for t in TARGETS})
+    return {login: _read_tabs(login, settings=settings, prune_dead=True) for login in logins}
+
+
 def login_name(target):
     """Targets on the same site and account share one login: one profile and one browser session
     (Chrome cannot open a profile twice). E.g. claude-code-web uses the claude login."""
-    return TARGETS[target].get("profile", target)
+    return TARGETS[target].get("profile", target) if target in TARGETS else target
 
 
 def profile_dir(target, settings=None):
@@ -403,13 +658,31 @@ def _session(target):
     return f"-s=aao-web-{login_name(target)}"
 
 
+def _pw_cwd(settings=None):
+    s = settings or _settings()
+    configured = s.get("AAO_WEB_STATE_DIR")
+    if configured:
+        path = Path(os.path.expanduser(configured))
+        path.mkdir(parents=True, exist_ok=True)
+        return str(path)
+    return str(_REPO_ROOT)
+
+
+def _run_pw(argv, timeout=120):
+    try:
+        return _run(argv, timeout=timeout, cwd=_pw_cwd())
+    except TypeError:
+        # Unit tests sometimes monkeypatch web._run with a 2-arg lambda(argv, timeout=0).
+        return _run(argv, timeout=timeout)
+
+
 def _pw(target, *args, timeout=120):
-    return _run(["playwright-cli", _session(target), *args], timeout=timeout)
+    return _run_pw(["playwright-cli", _session(target), *args], timeout=timeout)
 
 
 def open_sessions():
     """Names of the playwright-cli browser sessions that are open (`playwright-cli list`)."""
-    ok, out, _ = _run(["playwright-cli", "list"], timeout=30)
+    ok, out, _ = _run_pw(["playwright-cli", "list"], timeout=30)
     names, current = set(), None
     for line in (out or "").splitlines():
         m = re.match(r"^- (\S+):\s*$", line)
@@ -451,39 +724,191 @@ def quiet_tab(script):
     return script.replace("__QUIET_TAB__", QUIET_TAB_JS)
 
 
-def open_target(target, headed=None, settings=None):
-    """Open the target's browser, or reuse it when it is already open (the page is left where it is;
-    every script navigates to what it needs)."""
+TAB_WRAPPER_JS = r"""async rootPage => {
+  const __tab = __TAB_CFG__;
+  const ctx = rootPage.context();
+  const targetIdOf = async p => {
+    try {
+      const cdp = await ctx.newCDPSession(p);
+      try {
+        const { targetInfo } = await cdp.send('Target.getTargetInfo');
+        return targetInfo?.targetId || null;
+      } finally {
+        await cdp.detach().catch(() => {});
+      }
+    } catch { return null; }
+  };
+  const quietOpen = __QUIET_TAB__;
+  const pages = ctx.pages().filter(p => !p.isClosed());
+  let target = null;
+  if (__tab.targetId) {
+    for (const p of pages) {
+      if (await targetIdOf(p) === __tab.targetId) { target = p; break; }
+    }
+  }
+  if (!target) {
+    for (const p of pages) {
+      const name = await p.evaluate(() => window.name).catch(() => '');
+      if (name === __tab.tabId) { target = p; break; }
+    }
+  }
+  if (!target) {
+    target = __tab.focus ? await ctx.newPage() : await quietOpen(rootPage);
+    await target.evaluate(id => { window.name = id; }, __tab.tabId).catch(() => {});
+  } else if (__tab.focus) {
+    await target.bringToFront().catch(() => {});
+  }
+  let res;
+  try {
+    res = await (__USER_SCRIPT__)(target);
+  } finally {
+    if (target && !target.isClosed()) {
+      await target.evaluate(id => { window.name = id; }, __tab.tabId).catch(() => {});
+    }
+  }
+  const finalTargetId = (target && !target.isClosed()) ? await targetIdOf(target) : null;
+  return JSON.stringify({ __aao_tab_envelope__: true, targetId: finalTargetId, result: res });
+}"""
+
+CLOSE_TAB_SCRIPT = r"""async rootPage => {
+  const __tab = __TAB_CFG__;
+  const ctx = rootPage.context();
+  const targetIdOf = async p => {
+    try {
+      const cdp = await ctx.newCDPSession(p);
+      try {
+        const { targetInfo } = await cdp.send('Target.getTargetInfo');
+        return targetInfo?.targetId || null;
+      } finally {
+        await cdp.detach().catch(() => {});
+      }
+    } catch { return null; }
+  };
+  const pages = ctx.pages().filter(p => !p.isClosed());
+  let target = null;
+  if (__tab.targetId) {
+    for (const p of pages) {
+      if (await targetIdOf(p) === __tab.targetId) { target = p; break; }
+    }
+  }
+  if (!target) {
+    for (const p of pages) {
+      const name = await p.evaluate(() => window.name).catch(() => '');
+      if (name === __tab.tabId) { target = p; break; }
+    }
+  }
+  if (!target) return JSON.stringify({ closed: false, remaining: pages.length });
+  if (pages.length <= 1) {
+    await ctx.newPage().catch(() => {});
+  }
+  await target.close().catch(() => {});
+  return JSON.stringify({ closed: true, remaining: ctx.pages().filter(p => !p.isClosed()).length });
+}"""
+
+
+def _wrap_tab_script(script, tab_id, target_id=None, focus=True):
+    cfg = json.dumps({"tabId": tab_id, "targetId": target_id, "focus": bool(focus)})
+    return (TAB_WRAPPER_JS
+            .replace("__TAB_CFG__", cfg, 1)
+            .replace("__QUIET_TAB__", QUIET_TAB_JS, 1)
+            .replace("__USER_SCRIPT__", script, 1))
+
+
+def open_target(target, headed=None, settings=None, *, tab=True):
+    """Open the target's browser, or reuse it when it is already open. Assigns an isolated
+    ephemeral tab ID when no named --session / AAO_WEB_SESSION is set so concurrent agents
+    each work in their own tab."""
     s = settings or _settings()
     cfg = TARGETS[target]
-    if is_open(target):
-        return True, "reused", ""
-    headed = s.get("AAO_WEB_HEADED", "1") != "0" if headed is None else headed
-    args = ["open", "--persistent", "--profile", str(profile_dir(target, s))]
-    browser = s.get("AAO_WEB_BROWSER")  # e.g. chrome: Google sign-in rejects automation-flagged Chromium
-    if browser:
-        args += ["--browser", browser]
-    if headed:
-        args.append("--headed")
-    return _pw(target, *args, cfg["url"], timeout=120)
+    if tab and not current_session() and not _AUTO_TAB_CTX.get():
+        _AUTO_TAB_CTX.set(f"aao-tab:auto-{os.getpid()}-{uuid4().hex[:8]}")
+    with browser_lock(target, op="open", ttl_s=150, settings=s):
+        if is_open(target):
+            return True, "reused", ""
+        headed = s.get("AAO_WEB_HEADED", "1") != "0" if headed is None else headed
+        args = ["open", "--persistent", "--profile", str(profile_dir(target, s))]
+        browser = s.get("AAO_WEB_BROWSER")  # e.g. chrome: Google sign-in rejects automation-flagged Chromium
+        if browser:
+            args += ["--browser", browser]
+        if headed:
+            args.append("--headed")
+        ok, out, err = _pw(target, *args, cfg["url"], timeout=120)
+        if ok:
+            # A brand-new browser has no prior tracked tabs.
+            _write_tabs(target, {}, settings=s)
+        return ok, out, err
 
 
-def close_target(target):
-    return _pw(target, "close", timeout=60)
+def close_tab(target, tab_id=None, settings=None):
+    """Close only the specified agent tab inside the shared Chrome browser, leaving other agents'
+    tabs untouched."""
+    tid = tab_id or active_tab_id()
+    if not tid:
+        return {"closed": False, "reason": "no active tab id"}
+    with browser_lock(target, op="close-tab", ttl_s=60, settings=settings):
+        tabs = _read_tabs(target, settings=settings)
+        entry = tabs.pop(tid, None)
+        res = {"closed": False}
+        if is_open(target):
+            cfg = json.dumps({"tabId": tid, "targetId": entry.get("targetId") if entry else None})
+            script = CLOSE_TAB_SCRIPT.replace("__TAB_CFG__", cfg, 1)
+            res = _run_raw_script(target, script, timeout_s=30)
+        _write_tabs(target, tabs, settings=settings)
+        return res
+
+
+def close_target(target, *, force=False, settings=None):
+    """Close the current agent's tab, or shut down the whole Chrome daemon when `force=True`
+    or when no other live agent tabs remain."""
+    sid = current_session()
+    if sid and not force:
+        tid = f"aao-tab:{sid}"
+        res = close_tab(target, tid, settings=settings)
+        with browser_lock(target, op="close-check", ttl_s=60, settings=settings):
+            remaining = _read_tabs(target, settings=settings)
+            if not remaining and is_open(target):
+                return _pw(target, "close", timeout=60)
+        return True, json.dumps(res), ""
+    with browser_lock(target, op="close", ttl_s=60, settings=settings):
+        if not force:
+            remaining = _read_tabs(target, settings=settings)
+            others = {k: v for k, v in remaining.items() if k != active_tab_id()}
+            if others:
+                names = ", ".join(sorted(k.removeprefix("aao-tab:") for k in others))
+                return False, "", f"other agent tabs are still open ({names}); pass --force to close Chrome anyway"
+        _AUTO_TAB_CTX.set(None)
+        _write_tabs(target, {}, settings=settings)
+        return _pw(target, "close", timeout=60)
 
 
 def release(target, settings=None):
-    """End of one command: keep the browser open for the next one (default), or close it when
-    AAO_WEB_KEEP_OPEN=0. `aao web close` closes it explicitly."""
+    """End of one command: close our ephemeral tab (never disturbing other agents). Close the
+    browser itself only when AAO_WEB_KEEP_OPEN=0 and no other live agent tabs remain."""
     s = settings or _settings()
+    auto_tid = _AUTO_TAB_CTX.get()
+    if auto_tid:
+        try:
+            close_tab(target, auto_tid, settings=s)
+        finally:
+            _AUTO_TAB_CTX.set(None)
     if s.get("AAO_WEB_KEEP_OPEN", "1") == "0":
-        close_target(target)
+        with browser_lock(target, op="release", ttl_s=60, settings=s):
+            if not _read_tabs(target, settings=s) and is_open(target):
+                _pw(target, "close", timeout=60)
+
+
+def _reply_fields(target, text):
+    if target == "grok":
+        match = re.match(r"^Thought for\s+[^\n]*\n+", text or "", re.I)
+        if match:
+            return {"reply": text[match.end():].strip(), "thinking": match.group(0).strip()}
+    return {"reply": text}
 
 
 def _run_page(target, prompt=None, expect=None, timeout_s=120, settle_ms=4000, passive=False, url=None,
               files=None, repo=None, mode=None):
-    """One page check or prompt turn. `url` opens that page (e.g. an existing chat) instead of a new chat.
-    `files` (local paths) and `repo` (GitHub URL) are attached first; `mode` picks the composer mode."""
+    """One page check or prompt turn. Prompts run as Submit (short locked UI step) -> Python Poll
+    (short non-focus peeks) so multiple agents can wait for replies in parallel."""
     cfg = TARGETS[target]
     if target == "autoclaw":
         from orchestrator import web_autoclaw
@@ -508,23 +933,57 @@ def _run_page(target, prompt=None, expect=None, timeout_s=120, settle_ms=4000, p
                "expect": expect, "timeoutMs": timeout_s * 1000, "settleMs": settle_ms, "passive": passive,
                "reuse": bool(url),  # an existing chat already open may be used as it is
                "files": paths, "repo": repo, "composeMode": mode.capitalize() if mode else None,
-               "reasoningHeader": target == "grok",
+               "reasoningHeader": target == "grok", "submitOnly": bool(prompt),
                **{k: cfg.get(k) for k in ("send", "user", "assistant", "busy", "strip", "mode", "status", "segment", "attach", "pace", "loggedOut")}}
-    return run_script(target, PAGE_SCRIPT.replace("__CFG__", json.dumps(payload)), timeout_s + 60)
+    first = run_script(target, PAGE_SCRIPT.replace("__CFG__", json.dumps(payload)),
+                       timeout_s=max(90, settle_ms // 1000 + 90), focus=not passive, use_tab=not passive)
+    if not prompt or not first.get("sent"):
+        return first
+
+    # Poll the agent's own tab in short background peeks so other agents can use the browser concurrently.
+    started_at = time.time()
+    deadline = started_at + timeout_s
+    poll_cfg = {"assistant": cfg.get("assistant"), "busy": cfg.get("busy"), "strip": cfg.get("strip"),
+                "status": cfg.get("status"), "expect": expect, "repliesBefore": first.get("repliesBefore", 0)}
+    poll_script = PAGE_POLL_SCRIPT.replace("__CFG__", json.dumps(poll_cfg))
+    previous = None
+    reply = ""
+    stage = "reply"
+    last_url = first.get("url", "")
+    while time.time() < deadline:
+        time.sleep(1.5)
+        polled = run_script(target, poll_script, timeout_s=30, focus=False)
+        if polled.get("error"):
+            return polled
+        last_url = polled.get("url") or last_url
+        if polled.get("blocked"):
+            return {k: v for k, v in polled.items() if k != "done"}
+        if polled.get("mode") == "body":
+            reply = polled.get("reply", "")
+            if polled.get("done"):
+                return {"loggedIn": True, "ok": True, "url": last_url, "mode": "body"}
+            continue
+        stage = polled.get("stage", stage)
+        if polled.get("busy") or stage == "waiting for reply":
+            previous = None
+            continue
+        reply = polled.get("reply", "")
+        if reply and reply == previous:
+            fields = _reply_fields(target, reply)
+            matched = bool(re.search(expect, fields["reply"])) if expect else True
+            out = {"loggedIn": True, "ok": matched, "url": last_url, **fields,
+                   "seconds": time.time() - started_at}
+            if polled.get("taskStatus"):
+                out["taskStatus"] = polled["taskStatus"]
+            if not matched:
+                out["reason"] = f"reply does not match {expect}"
+            return out
+        previous = reply
+    fields = _reply_fields(target, reply) if cfg.get("assistant") else {"tail": reply[-400:]}
+    return {"loggedIn": True, "ok": False, "url": last_url, "stage": stage, "reason": "timed out", **fields}
 
 
-def run_script(target, script, timeout_s=180):
-    """Run a page function (`async page => JSON string`) in the target's open session; return its dict."""
-    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as handle:
-        handle.write(script)
-        path = handle.name
-    try:
-        ok, out, err = _pw(target, "run-code", "--filename", path, "--raw", timeout=timeout_s)
-    finally:
-        os.unlink(path)
-    if not ok:
-        return {"loggedIn": None, "error": (err or out)[-600:]}
-    # `--raw` prints the function's return value as JSON, i.e. our JSON string quoted once more.
+def _parse_pw_json(out):
     try:
         data = json.loads(out.strip())
         while isinstance(data, str):
@@ -538,9 +997,62 @@ def run_script(target, script, timeout_s=180):
             return {"loggedIn": None, "error": out[-300:]}
 
 
+def _run_raw_script(target, script, timeout_s=180):
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as handle:
+        handle.write(script)
+        path = handle.name
+    try:
+        ok, out, err = _pw(target, "run-code", "--filename", path, "--raw", timeout=timeout_s)
+    finally:
+        os.unlink(path)
+    if not ok:
+        return {"loggedIn": None, "error": (err or out)[-600:]}
+    return _parse_pw_json(out)
+
+
+def run_script(target, script, timeout_s=180, *, tab_id=None, focus=True, use_tab=True):
+    """Run a page function (`async page => JSON string | object`) under the per-login FIFO
+    browser lock, routed to this agent's dedicated tab when active."""
+    tid = tab_id if tab_id is not None else active_tab_id()
+    # Scripts that manage their own quiet background tab (e.g. quota readers) still serialize via
+    # browser_lock but skip tab wrapping.
+    should_wrap = bool(use_tab and tid and "aao-quiet-" not in script)
+    with browser_lock(target, op="script", ttl_s=max(timeout_s + 30, 120)):
+        wrapped = script
+        if should_wrap:
+            tabs = _read_tabs(target)
+            target_id = (tabs.get(tid) or {}).get("targetId")
+            wrapped = _wrap_tab_script(script, tid, target_id=target_id, focus=focus)
+        data = _run_raw_script(target, wrapped, timeout_s=timeout_s)
+        if should_wrap and isinstance(data, dict) and data.get("__aao_tab_envelope__"):
+            tabs = _read_tabs(target)
+            final_tid = data.get("targetId")
+            if final_tid:
+                tabs[tid] = {
+                    "targetId": final_tid,
+                    "ephemeral": is_ephemeral_tab(tid),
+                    "pid": os.getpid(),
+                    "updated_at": time.time(),
+                }
+            else:
+                tabs.pop(tid, None)
+            _write_tabs(target, tabs)
+            inner = data.get("result")
+            if isinstance(inner, str):
+                return _parse_pw_json(inner)
+            return inner if isinstance(inner, dict) else {"loggedIn": None, "error": str(inner)[-300:]}
+        return data
+
+
 def screenshot(target, path):
-    """Save the current page as PNG evidence (best effort)."""
-    _pw(target, "screenshot", f"--filename={path}", timeout=60)
+    """Save the current agent's tab as PNG evidence (best effort)."""
+    if active_tab_id():
+        out = Path(path).resolve().as_posix()
+        script = f"async page => {{ await page.screenshot({{ path: {json.dumps(out)} }}); return {{ ok: true }}; }}"
+        run_script(target, script, timeout_s=60, focus=False)
+        return
+    with browser_lock(target, op="screenshot", ttl_s=90):
+        _pw(target, "screenshot", f"--filename={path}", timeout=60)
 
 
 def status(target, settings=None, screenshot_path=None):
@@ -552,12 +1064,12 @@ def status(target, settings=None, screenshot_path=None):
     finally:
         if screenshot_path:
             screenshot(target, screenshot_path)
-        release(target)
+        release(target, settings=settings)
 
 
 def login(target, wait_minutes=15, settings=None):
     """Open a visible browser on the target and wait until a human has logged in."""
-    ok, _, err = open_target(target, headed=True, settings=settings)
+    ok, _, err = open_target(target, headed=True, settings=settings, tab=False)
     if not ok:
         return {"target": target, "loggedIn": False, "error": err}
     print(f"[{target}] log in in the browser window (profile {profile_dir(target, settings)}); waiting up to {wait_minutes} min ...")
@@ -572,7 +1084,7 @@ def login(target, wait_minutes=15, settings=None):
             time.sleep(5)
         return {"target": target, "loggedIn": False, "error": "timed out waiting for login"}
     finally:
-        release(target)
+        release(target, settings=settings)
 
 
 def ask(target, prompt, expect=None, timeout_s=120, settings=None, screenshot_path=None, chat=None,
@@ -601,4 +1113,4 @@ def ask(target, prompt, expect=None, timeout_s=120, settings=None, screenshot_pa
     finally:
         if screenshot_path:
             screenshot(target, screenshot_path)
-        release(target)
+        release(target, settings=settings)

@@ -3,7 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Agent Fleet Dashboard</title>
+<title>AAO · Agent fleet</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
 :root {
   color-scheme: light;
@@ -32,7 +36,10 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
 header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 16px; max-width: 1280px; margin: 0 auto; }
-header h1 { font-size: 18px; margin: 0; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand-mark { width: 28px; height: 28px; flex: none; border-radius: 7px; }
+header h1 { font-size: 18px; margin: 0; letter-spacing: .02em; }
+header h1 .full { color: var(--ink-2); font-weight: 500; }
 nav { display: flex; flex-wrap: wrap; gap: 4px; }
 nav button, .btn { font: inherit; border: 1px solid var(--ring); background: var(--surface); color: var(--ink-2); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
 nav button[aria-selected="true"] { color: var(--ink); border-color: var(--ink-2); font-weight: 600; }
@@ -160,7 +167,10 @@ details summary { cursor: pointer; color: var(--ink-2); font-size: 12px; margin-
 </head>
 <body>
 <header>
-  <div><h1>Agent fleet</h1><div class="meta" id="updated">Loading…</div></div>
+  <div class="brand">
+    <img class="brand-mark" src="/favicon.svg" width="28" height="28" alt="">
+    <div><h1>AAO <span class="full">· Agent fleet</span></h1><div class="meta" id="updated">Loading…</div></div>
+  </div>
   <nav role="tablist">
     <button data-tab="projects" aria-selected="true">Projects</button>
     <button data-tab="agents">Agents</button>
@@ -672,14 +682,17 @@ function renderCloud(data) {
   const el = $("#cloud-card");
   if (el) el.replaceWith(renderCloudCard());
 }
-// Opens the session as a new tab in the herdr workspace "cloud" (created on first use), attached
+// Opens the session in the herdr workspace "aao-cloud-agents" (created on first use), attached
 // with the provider's own CLI: kiro-cli chat --resume-id, claude --cloud, codex cloud.
+// A second click reuses the live named agent instead of creating another tab.
 function openInHerdr(provider, t, msg) {
-  const btn = h("button", { class: "btn-sm", title: "Open this session in a new tab of the herdr workspace \"cloud\"", onclick: async () => {
+  const btn = h("button", { class: "btn-sm", title: "Open this session in the herdr workspace \"aao-cloud-agents\"", onclick: async () => {
     btn.disabled = true; msg.textContent = `Opening ${t.title || t.id} in herdr…`;
     try {
       const res = await postJson("/api/cloud/open", { provider, id: t.id, title: t.title, url: t.url });
-      msg.textContent = res.ok ? `Opened in herdr workspace "${res.workspace}": ${res.command}` : `Error: ${res.error}`;
+      msg.textContent = !res.ok ? `Error: ${res.error}`
+        : res.reused ? `Already open in herdr workspace "${res.workspace}" as ${res.agent_name || res.pane_id}`
+        : `Opened in herdr workspace "${res.workspace}": ${res.command}`;
     } finally { btn.disabled = false; }
   } }, "Open in herdr");
   return btn;
@@ -1037,17 +1050,48 @@ function simpleBars(rows, key, title, fmt) {
 }
 
 /* ------------------------------------------------------------- free tokens */
+const freeColumns = [
+  { key: "provider", label: "Provider" }, { key: "offer", label: "Offer" }, { key: "kind", label: "Kind" },
+  { key: "amount", label: "Amount" }, { key: "agents", label: "Agents" }, { key: "access", label: "Access" },
+  { key: "expires", label: "Expires" }, { key: "status", label: "Status" }, { key: "verified_at", label: "Verified" },
+];
+const freeState = { sort: null, direction: 1 };
+let freeData;
+const freeCellValue = (x, key) => key === "agents" ? (x.agent_ids || []).join(", ")
+  : key === "access" ? (x.access || []).join(", ") : key === "expires" ? (x.expires || "") : (x[key] ?? "");
+const freeDefaultSort = (a, b) => (a.status === "active" ? 0 : 1) - (b.status === "active" ? 0 : 1)
+  || String(a.provider || "").localeCompare(String(b.provider || ""), undefined, { numeric: true });
+function freeHeader(c) {
+  const sorted = freeState.sort === c.key;
+  return h("th", { scope: "col", "aria-sort": sorted ? (freeState.direction === 1 ? "ascending" : "descending") : "none" },
+    h("button", {
+      class: "price-sort", title: `Sort ${c.label} ${sorted && freeState.direction === 1 ? "descending" : "ascending"}`,
+      onclick: () => {
+        freeState.direction = sorted ? -freeState.direction : 1;
+        freeState.sort = c.key;
+        renderFree(freeData);
+      },
+    }, c.label, sorted ? (freeState.direction === 1 ? " ↑" : " ↓") : ""));
+}
 function renderFree(data) {
   const sec = $("#tab-free");
   if (!data || data.missing) return missing(sec, "free-token", "the daily data agent");
+  freeData = data;
   const stale = !data.updated_at || Date.now() - new Date(data.updated_at).getTime() > 36 * 3600e3;
-  const src = (data.sources || []).slice().sort((a, b) => (a.status === "active" ? 0 : 1) - (b.status === "active" ? 0 : 1) || a.provider.localeCompare(b.provider));
+  const src = (data.sources || []).slice().sort((a, b) => {
+    if (!freeState.sort) return freeDefaultSort(a, b);
+    const av = freeCellValue(a, freeState.sort), bv = freeCellValue(b, freeState.sort);
+    const blank = v => v === "" || v == null;
+    if (blank(av) || blank(bv)) return blank(av) ? (blank(bv) ? freeDefaultSort(a, b) : 1) : -1;
+    const cmp = String(av).localeCompare(String(bv), undefined, { numeric: true });
+    return freeState.direction * cmp || freeDefaultSort(a, b);
+  });
   fill(sec, 
     h("p", { class: "meta" }, statusBadge(stale ? "stale" : "live"), `  Updated ${data.updated_at ? ago(data.updated_at) : "never"}${data.updated_by ? " by " + data.updated_by : ""}. Maintained daily by an agent (prompts/daily_data_update.md).`),
     src.length ? h("div", { class: "card table-wrap" }, h("table", {},
-      h("tr", {}, ...["Provider", "Offer", "Kind", "Amount", "Agents", "Access", "Expires", "Status", "Verified"].map(t => h("th", {}, t))),
-      src.map(x => h("tr", {}, h("td", {}, x.provider), h("td", { class: "wrap" }, h("a", { href: x.url, target: "_blank", rel: "noopener" }, x.offer)), h("td", {}, x.kind), h("td", { class: "wrap" }, x.amount),
-        h("td", {}, (x.agent_ids || []).join(", ")), h("td", {}, (x.access || []).join(", ")), h("td", {}, x.expires || "—"), h("td", {}, statusBadge(x.status === "active" ? "live" : x.status)), h("td", {}, x.verified_at)))))
+      h("thead", {}, h("tr", {}, ...freeColumns.map(freeHeader))),
+      h("tbody", {}, src.map(x => h("tr", {}, h("td", {}, x.provider), h("td", { class: "wrap" }, h("a", { href: x.url, target: "_blank", rel: "noopener" }, x.offer)), h("td", {}, x.kind), h("td", { class: "wrap" }, x.amount),
+        h("td", {}, (x.agent_ids || []).join(", ")), h("td", {}, (x.access || []).join(", ")), h("td", {}, x.expires || "—"), h("td", {}, statusBadge(x.status === "active" ? "live" : x.status)), h("td", {}, x.verified_at))))))
       : h("p", { class: "empty" }, "No offers recorded yet."));
 }
 

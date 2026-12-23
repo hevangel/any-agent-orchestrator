@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import uuid
@@ -240,7 +241,7 @@ def launch_agent(agent, machine="local", cwd=None, repo=None, worktree_branch=No
 
 # ------------------------------------------------------------- cloud sessions in herdr
 
-CLOUD_WORKSPACE = "cloud"   # herdr workspace that holds one tab per opened cloud session
+CLOUD_WORKSPACE = "aao-cloud-agents"   # herdr workspace that holds one tab per opened cloud session
 
 
 def cloud_open_command(provider, session_id, url=None, trust_folders=True):
@@ -260,32 +261,101 @@ def _herdr_result(data):
     return data.get("result") if isinstance((data or {}).get("result"), dict) else (data or {})
 
 
+def _readable_herdr_error(err):
+    """Herdr CLI failures are JSON on stderr; show the message, not the envelope."""
+    if not err:
+        return err
+    try:
+        data = json.loads(err)
+    except (TypeError, ValueError):
+        return err
+    if isinstance(data, dict):
+        nested = data.get("error")
+        if isinstance(nested, dict) and nested.get("message"):
+            return nested["message"]
+        if data.get("message"):
+            return data["message"]
+    return err
+
+
+def cloud_agent_name(provider, session_id):
+    """Stable herdr agent name for one Kiro or Claude cloud session."""
+    if provider == "codex" or not session_id:
+        return None
+    return f"cloud-{provider}-{re.sub(r'[^A-Za-z0-9]', '', session_id)[-8:]}"
+
+
+def _live_named_agent(name):
+    if not name:
+        return None
+    ok, data, err = drivers._herdr(None, "agent", "list", timeout=20)
+    if not ok:
+        raise RuntimeError(_readable_herdr_error(err) or "herdr agent list failed")
+    for agent in _herdr_result(data).get("agents") or []:
+        if (agent.get("name") or agent.get("agent_name")) == name:
+            return agent
+    return None
+
+
+def _workspace_label(workspace_id, listed=None):
+    workspaces = listed
+    if workspaces is None:
+        ok, data, _ = drivers._herdr(None, "workspace", "list", timeout=20)
+        workspaces = _herdr_result(data).get("workspaces") or [] if ok else []
+    match = next((w for w in workspaces if w.get("workspace_id") == workspace_id), None)
+    return (match or {}).get("label") or workspace_id or CLOUD_WORKSPACE
+
+
+def _close_created_tab(tab_id):
+    if tab_id:
+        drivers._herdr(None, "tab", "close", tab_id, timeout=20)
+
+
+def _reused_cloud_session(agent, command, listed=None):
+    ws_id = agent.get("workspace_id")
+    return {"ok": True, "reused": True, "workspace": _workspace_label(ws_id, listed),
+            "workspace_id": ws_id, "pane_id": agent.get("pane_id"),
+            "agent_name": agent.get("name") or agent.get("agent_name"), "command": command}
+
+
 def open_cloud_session(provider, session_id, title=None, url=None):
-    """Open a cloud session in a new tab of the local herdr workspace "cloud" (created if missing)."""
+    """Open a cloud session in a tab of the local herdr workspace "aao-cloud-agents" (created if missing).
+
+    A second open of the same Kiro or Claude session reuses the live named agent instead of
+    creating another tab. The older herdr workspace labelled "cloud" is left alone.
+    """
     if not session_id and provider != "codex":
         raise ValueError("a session id is required")
     trust = config.Settings().get("AAO_TRUST_FOLDERS", "1") != "0"
     cli, args = cloud_open_command(provider, session_id, url, trust_folders=trust)
+    binary = config.catalog()[cli]["binary"]
+    command = " ".join([binary, *(_quote(a) for a in args)])
+    name = cloud_agent_name(provider, session_id)
+    existing = _live_named_agent(name)
+    if existing:
+        return _reused_cloud_session(existing, command)
     label = (title or session_id or provider)[:40]
     # A cloud session runs remotely, so the local folder only matters for trust prompts: use home.
     home = os.path.expanduser("~")
     ok, listed, err = drivers._herdr(None, "workspace", "list", timeout=20)
     if not ok:
-        raise RuntimeError(err or "herdr workspace list failed")
-    workspace = next((w for w in _herdr_result(listed).get("workspaces") or []
-                      if w.get("label") == CLOUD_WORKSPACE), None)
+        raise RuntimeError(_readable_herdr_error(err) or "herdr workspace list failed")
+    workspaces = _herdr_result(listed).get("workspaces") or []
+    workspace = next((w for w in workspaces if w.get("label") == CLOUD_WORKSPACE), None)
+    tab_id = None
     if workspace:
         ok, made, err = drivers._herdr(None, "tab", "create", "--workspace", workspace["workspace_id"],
                                        "--label", label, "--cwd", home, "--no-focus", timeout=30)
         if not ok:
-            raise RuntimeError(err or "herdr tab create failed")
+            raise RuntimeError(_readable_herdr_error(err) or "herdr tab create failed")
         res = _herdr_result(made)
         ws_id = workspace["workspace_id"]
+        tab_id = (res.get("tab") or {}).get("tab_id")
     else:
         ok, made, err = drivers._herdr(None, "workspace", "create", "--no-focus", "--label", CLOUD_WORKSPACE,
                                        "--cwd", home, timeout=30)
         if not ok:
-            raise RuntimeError(err or "herdr workspace create failed")
+            raise RuntimeError(_readable_herdr_error(err) or "herdr workspace create failed")
         res = _herdr_result(made)
         ws_id = (res.get("workspace") or {}).get("workspace_id")
         tab_id = (res.get("tab") or {}).get("tab_id") or (res.get("workspace") or {}).get("active_tab_id")
@@ -293,24 +363,29 @@ def open_cloud_session(provider, session_id, title=None, url=None):
             drivers._herdr(None, "tab", "rename", tab_id, label, timeout=20)
     pane = (res.get("root_pane") or {}).get("pane_id")
     if not pane:
+        _close_created_tab(tab_id)
         raise RuntimeError("herdr did not return a pane for the new tab")
-    binary = config.catalog()[cli]["binary"]
-    command = " ".join([binary, *(_quote(a) for a in args)])
-    name = None
-    if provider == "codex":
-        # the cloud task browser is not an agent herdr can detect: run it as a plain command
-        ok, _, err = drivers._herdr(None, "pane", "run", pane, command, timeout=30)
-        if not ok:
-            raise RuntimeError(err or "herdr pane run failed")
-    else:
-        # a named herdr agent: it shows under Running agents, and known startup screens (Claude's
-        # folder trust) are answered from agents.json startup_forms
-        name, err, _, _ = drivers.start_interactive(cli, None, pane, args,
-                                                    name=f"cloud-{provider}-{re.sub(r'[^A-Za-z0-9]', '', session_id)[-8:]}",
-                                                    trust_folders=trust)
-        if err:
-            raise RuntimeError(err)
-    return {"ok": True, "workspace": CLOUD_WORKSPACE, "workspace_id": ws_id, "pane_id": pane,
+    try:
+        if provider == "codex":
+            # the cloud task browser is not an agent herdr can detect: run it as a plain command
+            ok, _, err = drivers._herdr(None, "pane", "run", pane, command, timeout=30)
+            if not ok:
+                raise RuntimeError(_readable_herdr_error(err) or "herdr pane run failed")
+        else:
+            # a named herdr agent: it shows under Running agents, and known startup screens (Claude's
+            # folder trust) are answered from agents.json startup_forms
+            started, err, _, _ = drivers.start_interactive(cli, None, pane, args, name=name, trust_folders=trust)
+            if err:
+                reused = _live_named_agent(name)
+                if reused:
+                    _close_created_tab(tab_id)
+                    return _reused_cloud_session(reused, command, workspaces)
+                raise RuntimeError(_readable_herdr_error(err))
+            name = started
+    except Exception:
+        _close_created_tab(tab_id)
+        raise
+    return {"ok": True, "reused": False, "workspace": CLOUD_WORKSPACE, "workspace_id": ws_id, "pane_id": pane,
             "agent_name": name, "command": command}
 
 

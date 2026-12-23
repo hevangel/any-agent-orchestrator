@@ -46,3 +46,9 @@
 [submodule "external/muse-api"]
 	path = external/muse-api
 	url = https://github.com/useapi/muse-api.git
+[submodule "external/google-colab-cli"]
+	path = external/google-colab-cli
+	url = https://github.com/googlecolab/google-colab-cli.git
+[submodule "external/colab-mcp"]
+	path = external/colab-mcp
+	url = https://github.com/googlecolab/colab-mcp.git

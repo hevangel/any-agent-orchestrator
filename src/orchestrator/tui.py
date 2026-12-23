@@ -658,10 +658,58 @@ class ScheduleModal(_ModalBase):
             msg.update(f"Error: {exc}")
 
 
+class CloudOpenModal(_ModalBase):
+    def __init__(self, cloud):
+        super().__init__()
+        self.cloud = cloud or {}
+
+    def compose(self) -> ComposeResult:
+        choices = []
+        for provider in self.cloud.get("providers") or []:
+            for task in (provider.get("tasks") or [])[:8]:
+                label = f"{provider.get('provider')}: {task.get('title') or task.get('id')}"
+                value = "\0".join([
+                    str(provider.get("provider") or ""),
+                    str(task.get("id") or ""),
+                    str(task.get("title") or ""),
+                    str(task.get("url") or ""),
+                ])
+                choices.append((label, value))
+        with VerticalScroll(classes="modal-box"):
+            yield Label("[bold]Open cloud session in herdr[/] [dim](workspace aao-cloud-agents)[/]")
+            yield Select(choices or [("No cloud sessions in the snapshot", "")],
+                         value=choices[0][1] if choices else "", id="o-session")
+            yield Static("", id="o-msg")
+            with Horizontal(classes="modal-row"):
+                yield Button("Open in herdr", variant="primary", id="o-go")
+                yield Button("Close", id="o-close")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "o-close":
+            self.dismiss(False)
+            return
+        if event.button.id != "o-go":
+            return
+        raw = self.query_one("#o-session", Select).value
+        if not raw:
+            self.query_one("#o-msg", Static).update("No cloud session selected.")
+            return
+        provider, session_id, title, url = (raw.split("\0", 3) + ["", "", "", ""])[:4]
+        try:
+            res = fleet.open_cloud_session(provider, session_id, title=title or None, url=url or None)
+            if res.get("reused"):
+                self.query_one("#o-msg", Static).update(
+                    f"Already open in {res['workspace']} as {res.get('agent_name') or res.get('pane_id')}")
+            else:
+                self.query_one("#o-msg", Static).update(f"Opened in {res['workspace']}: {res['command']}")
+        except Exception as exc:
+            self.query_one("#o-msg", Static).update(f"Error: {exc}")
+
+
 class DashboardTUI(App):
     """Terminal UI for the any-agent-orchestrator dashboard."""
 
-    TITLE = "Agent Fleet Dashboard"
+    TITLE = "AAO · Agent fleet"
     CSS = """
     #status-bar { height: 1; padding: 0 1; color: $text-muted; background: $surface; }
     VerticalScroll { padding: 1 2; }
@@ -680,6 +728,7 @@ class DashboardTUI(App):
         Binding("d", "cycle_range", "Range 7/30/90d"),
         Binding("r", "refresh_now", "Refresh"),
         Binding("c", "read_cloud_web", "Read cloud (web)"),
+        Binding("o", "cloud_open_modal", "Open cloud"),
         Binding("t", "toggle_dark", "Theme"),
         Binding("q", "quit", "Quit"),
     ]
@@ -740,7 +789,7 @@ class DashboardTUI(App):
         self._update_group("#view-prices", render_prices_renderables(bundle["prices"]))
         mode = "auto-collect on" if self.refresh_enabled else "snapshots only"
         self.query_one("#status-bar", Static).update(
-            f"Updated {datetime.now().strftime('%H:%M:%S')} · {mode} · keys: 1-7 tabs, l launch, a agents, s schedules, r refresh, d range ({self.range_days}d), t theme, q quit"
+            f"Updated {datetime.now().strftime('%H:%M:%S')} · {mode} · keys: 1-7 tabs, l launch, a agents, s schedules, o open cloud, r refresh, d range ({self.range_days}d), t theme, q quit"
         )
 
     def _update_group(self, selector, renderables) -> None:
@@ -758,6 +807,10 @@ class DashboardTUI(App):
 
     def action_schedule_modal(self) -> None:
         self.push_screen(ScheduleModal(fleet.list_agents().get("agents")), lambda _: self.reload_views())
+
+    def action_cloud_open_modal(self) -> None:
+        bundle = load_snapshot_bundle(include_live=False)
+        self.push_screen(CloudOpenModal(bundle.get("cloud")), lambda _: self.reload_views())
 
     def action_cycle_range(self) -> None:
         self.range_days = {7: 30, 30: 90, 90: 7}[self.range_days]

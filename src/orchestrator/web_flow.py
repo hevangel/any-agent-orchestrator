@@ -22,6 +22,7 @@ upscaled downloads can spend Google AI credits. Upscales require an explicit --q
 """
 
 import json
+import time
 from pathlib import Path
 
 from orchestrator import web
@@ -84,7 +85,18 @@ SCRIPT = r"""async page => {
   // the card of one project on the home page: the smallest ancestor of its link that holds no other project link
   const card = id => page.locator('div').filter({ has: page.locator(r.projectLink + '[href="/project/' + id + '"]') })
     .filter({ hasNot: page.locator(r.projectLink + ':not([href="/project/' + id + '"])') }).last();
-  const homeReady = () => goto(r.home, 'button:has-text("New project")');
+  const homeReady = async () => {
+    await goto(r.home, 'button:has-text("New project"), button[role="tab"]:has-text("Projects")');
+    const newProject = page.locator('button:has-text("New project")').first();
+    if (!await newProject.isVisible().catch(() => false)) {
+      const projectsTab = page.locator('button[role="tab"]:has-text("Projects")').first();
+      if (await projectsTab.isVisible().catch(() => false)) {
+        await projectsTab.click();
+        await newProject.waitFor({ state: 'visible', timeout: 15000 });
+        await wait(1000);
+      }
+    }
+  };
   const projects = async () => {
     await homeReady();
     await page.locator(r.projectLink).first().waitFor({ timeout: 8000 }).catch(() => {});  // a new account has none
@@ -126,6 +138,12 @@ SCRIPT = r"""async page => {
     page.locator('flow-slot-chip-button:has(mat-icon:text-is("accessibility_new")) button'))).first();
   const faceSlot = () => visible(slot(/^(Portrait|Face)$/i)).first();
   const waitForEditor = (timeout = cfg.timeoutMs) => page.waitForURL(url => editorPath.test(url.pathname), { timeout });
+  const openView = async name => {
+    const toolbar = page.getByRole('button', { name, exact: true });
+    const legacy = page.getByRole('navigation', { name: 'Project navigation' })
+      .locator('button, a').filter({ hasText: new RegExp('\\b' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$') });
+    await toolbar.or(legacy).first().click();
+  };
   const openCharacter = async () => {
     const ref = cfg.character;
     const project = await resolveProject(cfg.project);
@@ -137,8 +155,7 @@ SCRIPT = r"""async page => {
       await goto(url + '/character/' + id, 'input[aria-label="Character name"], input[placeholder="Character name"], .ProseMirror');
     } else {
       await openProject(project);
-      const nav = page.getByRole('navigation', { name: 'Project navigation' });
-      await nav.locator('button, a').filter({ hasText: /\bCharacters\s*$/ }).click();
+      await openView('Characters');
       const cards = page.locator('flow-character-tile');
       await cards.first().waitFor({ timeout: 4000 }).catch(() => {});
       const names = await cards.evaluateAll(items => items.map(card => {
@@ -263,7 +280,7 @@ SCRIPT = r"""async page => {
     const kindEl = [...t.querySelectorAll('*')].find(e => kinds[e.tagName.toLowerCase()]);
     const img = t.querySelector('img');
     const name = [...t.querySelectorAll('button')].map(b => (b.getAttribute('aria-label') || b.innerText || '').trim())
-      .filter(s => s && !['Favourite', 'Reuse prompt', 'More options', 'Expand'].includes(s))[0]
+      .filter(s => s && !['Favourite', 'Reuse prompt', 'Download', 'Animate', 'More options', 'Expand'].includes(s))[0]
       || t.querySelector('.character-tile-name, flow-scene-tile .title')?.textContent.trim() || (img && img.alt) || '';
     return { index: i + 1, type: kindEl ? kinds[kindEl.tagName.toLowerCase()] : null, name, thumbnail: img?.currentSrc || img?.src || null, selected: false };
   }), { sel: r.tile, kinds: r.tileKinds });
@@ -361,7 +378,7 @@ SCRIPT = r"""async page => {
   const modelChoices = () => page.getByRole('menuitem').or(page.getByRole('option')).filter({ visible: true });
   const showCharacters = async project => {
     await openProject(project);
-    await page.getByRole('navigation', { name: 'Project navigation' }).getByRole('button', { name: 'Characters', exact: true }).click();
+    await openView('Characters');
     await page.locator('flow-character-tile').first().waitFor({ timeout: 4000 }).catch(() => {});
   };
   const characterTile = name => page.locator(r.tile).filter({
@@ -461,7 +478,17 @@ SCRIPT = r"""async page => {
         }
         const previous = await imageUrl();
         if (cfg.upload) {
-          await visible(button(/^(Upload( (image|media|portrait|body))?|Replace image)$/i)).first().click({ timeout: 15000 });
+          const uploadBtn = visible(button(/^(Upload( (image|media|portrait|body))?|Replace image)$/i)).first();
+          if (cfg.file) {
+            const [chooser] = await Promise.all([
+              page.waitForEvent('filechooser', { timeout: 15000 }),
+              uploadBtn.click({ timeout: 15000 }),
+            ]);
+            await chooser.setFiles(cfg.file);
+            await waitForPicture(previous, Date.now() + cfg.timeoutMs);
+          } else {
+            await uploadBtn.click({ timeout: 15000 });
+          }
         } else {
           const deadline = Date.now() + cfg.timeoutMs;
           await submitCharacterPrompt(cfg.prompt);
@@ -517,7 +544,7 @@ SCRIPT = r"""async page => {
         if (cfg.startFrame) await attachFrame('Start', cfg.startFrame);
         if (cfg.endFrame) await attachFrame('End', cfg.endFrame);
         if (cfg.characters.length) {
-          await page.getByRole('navigation', { name: 'Project navigation' }).getByRole('button', { name: 'Characters', exact: true }).click();
+          await openView('Characters');
           const attached = button('Ingredient');
           for (const name of cfg.characters) {
             const tile = characterTile(name);
@@ -527,7 +554,7 @@ SCRIPT = r"""async page => {
             await page.getByRole('menuitem', { name: 'Add to prompt', exact: true }).click({ timeout: 5000 });
             await attached.nth(previous).waitFor({ timeout: 10000 });
           }
-          await page.getByRole('navigation', { name: 'Project navigation' }).getByRole('button', { name: 'All media', exact: true }).click();
+          await openView('All media');
         }
         return out({ ok: true, url: page.url() });
       }
@@ -559,6 +586,64 @@ SCRIPT = r"""async page => {
           await closeMenu();
         }
         return out({ ok: true });
+      }
+      case 'upload-file':
+      case 'generate-reference-upload': {
+        if (cfg.op === 'upload-file') await openProject(await resolveProject(cfg.project));
+        await page.locator(r.tile).first().waitFor({ timeout: 6000 }).catch(() => {});
+        const before = await tiles();
+        await button(r.addMenu).click();
+        const [chooser] = await Promise.all([
+          page.waitForEvent('filechooser', { timeout: 15000 }),
+          page.getByRole('menuitem', { name: 'Upload', exact: true }).click({ noWaitAfter: true, timeout: 5000 }),
+        ]);
+        await chooser.setFiles(cfg.file);
+        const expected = cfg.filename.toLowerCase();
+        const stem = expected.replace(/\.[^.]+$/, '');
+        const [uploaded] = await newTiles(before, tile => {
+          const name = tile.name.toLowerCase();
+          return ['image', 'video'].includes(tile.type) && (name === expected || name === stem);
+        }, 1, cfg.timeoutMs);
+        if (cfg.op === 'upload-file') return out({ ok: true, uploaded: 1, media: await tiles() });
+        const attached = button('Ingredient');
+        const previous = await attached.count();
+        try {
+          await tileMenu(page.locator(r.tile).nth(uploaded.index - 1));
+          await page.getByRole('menuitem', { name: 'Add to prompt', exact: true }).click({ timeout: 5000 });
+          if (cfg.kind === 'video') await attached.nth(previous).waitFor({ timeout: 10000 });
+        } finally {
+          await closeMenu();
+        }
+        return out({ ok: true });
+      }
+      case 'generate-start': {
+        const before = await tiles();
+        await button('Start generation').click();
+        return out({ ok: true, before, url: page.url() });
+      }
+      case 'generate-poll': {
+        const remaining = [...cfg.before];
+        const found = (await tiles()).filter(tile => {
+          if (!tile.thumbnail || tile.type !== cfg.kind) return false;
+          const index = remaining.findIndex(old => old.name === tile.name && old.thumbnail === tile.thumbnail);
+          if (index === -1) return true;
+          remaining.splice(index, 1);
+          return false;
+        });
+        return out({ ok: true, done: found.length >= cfg.count, found: found.length,
+                     generated: found.slice(0, cfg.count), url: page.url() });
+      }
+      case 'generate-download': {
+        const saved = [];
+        try {
+          for (const [index, media] of cfg.generated.entries()) {
+            const tile = page.locator(r.tile).nth(media.index - 1);
+            saved.push(await downloadTile(tile, cfg.quality, 30000, cfg.count === 1 ? '' : (index + 1) + '-'));
+          }
+        } catch (error) {
+          return fail(String(error.message).split('\n')[0], { files: saved.map(file => file.path), url: page.url() });
+        }
+        return out({ ok: true, ...saved[0], files: saved.map(file => file.path), url: page.url() });
       }
       case 'generate': {
         const before = await tiles();
@@ -694,10 +779,10 @@ SCRIPT = r"""async page => {
 }"""
 
 
-def run(op, timeout_s=180, **args):
+def run(op, timeout_s=180, *, focus=True, **args):
     """One operation in the already open flow session (web.open_target)."""
     payload = {"recipe": RECIPE, "op": op, "loginUrl": web.LOGIN_URL, "timeoutMs": timeout_s * 1000, **args}
-    return web.run_script(TARGET, SCRIPT.replace("__CFG__", json.dumps(payload)), timeout_s + 120)
+    return web.run_script(TARGET, SCRIPT.replace("__CFG__", json.dumps(payload)), timeout_s + 120, focus=focus)
 
 
 def session(op, settings=None, timeout_s=180, **args):
@@ -782,19 +867,10 @@ def _change_character(project, character, *, name=None, face_prompt=None, face_i
         url = opened.get("url")
         for slot, prompt, path in sources:
             changed = run("character-image", timeout_s=timeout_s, slot=slot, existing=character is not None,
-                          prompt=prompt, upload=path is not None)
+                          prompt=prompt, upload=path is not None, file=path.as_posix() if path else None)
             if not changed.get("ok"):
                 return {"target": TARGET, "url": url, **changed}
             url = changed.get("url")
-            if path:
-                ok, output, error = web._pw(TARGET, "upload", path.as_posix(), timeout=timeout_s)
-                if not ok:
-                    return {"target": TARGET, "ok": False, "reason": f"{slot} image upload failed",
-                            "error": (error or output or "")[-300:], "url": url}
-                finished = run("character-image-wait", timeout_s=timeout_s, previous=changed["previous"])
-                if not finished.get("ok"):
-                    return {"target": TARGET, "url": url, **finished}
-                url = finished.get("url")
         saved = run("character-save", timeout_s=timeout_s, name=name, info=info, voice=voice,
                     voiceDescription=voice_description, voiceName=voice_name)
         return {"target": TARGET, **saved} if saved.get("ok") else {"target": TARGET, "url": url, **saved}
@@ -833,18 +909,35 @@ def generate(kind, prompt, directory, timeout_s=720, *, aspect_ratio=None, refer
         if not result.get("ok"):
             return result
         for path in references:
-            result = run("generate-reference-open", timeout_s=60)
+            resolved = Path(path).resolve()
+            result = run("generate-reference-upload", timeout_s=90, kind=kind,
+                         file=resolved.as_posix(), filename=resolved.name)
             if not result.get("ok"):
                 return result
-            uploaded, _, error = web._pw(TARGET, "upload", Path(path).resolve().as_posix(), timeout=120)
-            if not uploaded:
-                return {"ok": False, "reason": error or "Could not upload the Flow reference image"}
-            result = run("generate-reference-add", timeout_s=60, before=result["before"], kind=kind,
-                         filename=Path(path).name)
-            if not result.get("ok"):
-                return result
-        return {"target": TARGET, **run("generate", timeout_s=timeout_s, kind=kind, count=count, to=directory.as_posix(),
-                                        quality=QUALITIES["original"])}
+        started = run("generate-start", timeout_s=60)
+        if not started.get("ok"):
+            return {"target": TARGET, **started}
+        before = started["before"]
+        deadline = time.time() + timeout_s
+        generated = None
+        last_found = 0
+        last_url = started.get("url")
+        while time.time() < deadline:
+            time.sleep(2.5)
+            polled = run("generate-poll", timeout_s=30, focus=False, before=before, kind=kind, count=count)
+            if not polled.get("ok"):
+                return {"target": TARGET, **polled}
+            last_found = polled.get("found", last_found)
+            last_url = polled.get("url") or last_url
+            if polled.get("done"):
+                generated = polled["generated"]
+                break
+        if not generated:
+            return {"target": TARGET, "loggedIn": True, "ok": False,
+                    "reason": f"Timed out waiting for Flow media: {last_found} of {count} appeared",
+                    "url": last_url}
+        return {"target": TARGET, **run("generate-download", timeout_s=120, generated=generated, count=count,
+                                        to=directory.as_posix(), quality=QUALITIES["original"])}
     finally:
         web.release(TARGET)
 
@@ -866,15 +959,8 @@ def upload(project, files, settings=None, timeout_s=180):
         return {"target": TARGET, "ok": False, "error": err}
     try:
         result = {"ok": True}
-        for completed, path in enumerate(paths):  # the chooser takes one file per `playwright-cli upload`
-            opened = run("upload-open", timeout_s=60, project=project)
-            if not opened.get("ok"):
-                return {"target": TARGET, **opened, "uploaded": completed}
-            ok, out, err = web._pw(TARGET, "upload", path, timeout=120)
-            if not ok:
-                return {"target": TARGET, "ok": False, "loggedIn": True, "reason": "file chooser was not filled",
-                        "error": (err or out)[-300:], "uploaded": completed}
-            result = run("upload-wait", timeout_s=timeout_s, before=opened["before"], filename=Path(path).name)
+        for completed, path in enumerate(paths):
+            result = run("upload-file", timeout_s=timeout_s, project=project, file=path, filename=Path(path).name)
             if not result.get("ok"):
                 return {"target": TARGET, **result, "uploaded": completed}
         result["uploaded"] = len(paths)
