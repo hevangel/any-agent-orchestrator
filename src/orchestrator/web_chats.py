@@ -21,6 +21,7 @@ spec/web_interfaces.md) and is verified by reading the sidebar again afterwards.
 
 import json
 import re
+import time
 
 from orchestrator import web, web_chats_chatgpt, web_chats_gemini, web_chats_grok
 
@@ -458,6 +459,67 @@ def resolve(target, chat):
         return {"id": chat_id, "url": recipe["chatUrl"].format(id=chat_id)}
     out = run(target, "resolve", chat=chat)
     return out if out.get("ok") else {"error": out.get("reason") or out.get("error"), "matches": out.get("matches")}
+
+
+def auto_answer(chat, times, choice="1", wait_s=1800, poll_s=20, settings=None, report=print):
+    """Gemini: wait for the chat's next choice cards and click one, `times` times over.
+
+    Stops early, without clicking, when the task is blocked, asks a plain question, finishes with no
+    choices, or takes longer than `wait_s` for one turn. A click is never retried."""
+    if times < 1:
+        raise ValueError("--times must be at least 1")
+    ok, _, err = web.open_target("gemini", settings=settings)
+    if not ok:
+        return {"target": "gemini", "ok": False, "error": err, "clicked": []}
+    clicked = []
+
+    def stop(reason, state=None, **extra):
+        return {"target": "gemini", "ok": len(clicked) == times, "clicked": clicked, "reason": reason,
+                "url": (state or {}).get("url"), "question": (state or {}).get("question"), **extra}
+
+    try:
+        state = {}
+        while len(clicked) < times:
+            deadline, idle = time.monotonic() + wait_s, 0
+            while True:
+                state = run("gemini", "poll", chat=chat)
+                if not state.get("ok"):
+                    return stop(state.get("reason") or state.get("error") or "the chat could not be read", state)
+                chat = state["id"]
+                question = state.get("question") or {}
+                if question.get("kind") == "card":
+                    # only a plain clarifying question is clicked through; anything else needs a human
+                    if question.get("multi") or "clarifying" not in question.get("label", "").lower() or not question.get("choices"):
+                        return stop("the task is blocked on a card that needs you", state)
+                    break
+                if question.get("kind") == "banner":
+                    return stop("the task is blocked and needs you", state)
+                if state.get("needsAttention"):  # the badge can lag behind an answer just given
+                    idle += 1
+                    if idle >= 3:
+                        return stop("the task is blocked and needs you", state)
+                elif not state.get("working") and state.get("answered"):
+                    if question.get("kind") == "choices":
+                        break
+                    if question:
+                        return stop("Gemini asked a question without choices", state)
+                    idle += 1
+                    if idle >= 3:  # cards can render a moment after the reply
+                        return stop("the turn finished without offering choices", state)
+                else:
+                    idle = 0
+                if time.monotonic() >= deadline:
+                    return stop(f"no question within {wait_s} s", state)
+                time.sleep(poll_s)
+            sent = run("gemini", "answer", chat=chat, choice=choice, text=None)
+            if not sent.get("ok"):
+                return stop(sent.get("reason") or sent.get("error") or "the choice was not sent", state)
+            picked = state["question"]["choices"][int(choice) - 1]
+            clicked.append(picked)
+            report(f"  {len(clicked)}/{times} clicked: {picked}")
+        return stop("done", {"url": state.get("url")})
+    finally:
+        web.release("gemini")
 
 
 def session(target, op, settings=None, **args):

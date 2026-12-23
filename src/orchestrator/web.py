@@ -138,6 +138,8 @@ TARGETS = {
                "busy": ["button[aria-label='Stop response']", "model-response message-content [aria-busy='true']"],
                "strip": ["sources-carousel-inline", "source-inline-chip"],  # file/source references
                "status": "remy-goal-status-footer",
+               # a blocked Task asks in a card that replaces the composer; the reply stays empty
+               "card": "remy-elicitation-card",
                "segment": {"item": "gem-segmented-button", "selectedClass": "gem-segmented-button-selected"},
                "modes": ["chat", "task"],
                # human pace (ms ranges): Google answers bursts of scripted actions with a CAPTCHA
@@ -360,6 +362,12 @@ __CHATGPT_MODE_JS__
       if (new RegExp(cfg.expect).test(reply)) return JSON.stringify({ loggedIn: true, ok: true, url: page.url(), mode: 'body' });
       continue;
     }
+    if (cfg.card && await anyVisible([cfg.card])) {
+      const card = page.locator(cfg.card).last();
+      const all = async s => (await card.locator(s).allInnerTexts()).map(x => x.trim());
+      return JSON.stringify({ loggedIn: true, ok: true, url: page.url(), needsAttention: true,
+                              reply: '', question: { kind: 'card', blocking: true, text: (await all('.card-title'))[0] || '', choices: await all('.option-text') } });
+    }
     if (await count(cfg.assistant) <= repliesBefore) { stage = 'waiting for reply'; continue; }
     if (await anyVisible(cfg.busy)) { stage = 'streaming'; previous = null; continue; }
     reply = await lastReply();
@@ -509,7 +517,7 @@ def _run_page(target, prompt=None, expect=None, timeout_s=120, settle_ms=4000, p
                "reuse": bool(url),  # an existing chat already open may be used as it is
                "files": paths, "repo": repo, "composeMode": mode.capitalize() if mode else None,
                "reasoningHeader": target == "grok",
-               **{k: cfg.get(k) for k in ("send", "user", "assistant", "busy", "strip", "mode", "status", "segment", "attach", "pace", "loggedOut")}}
+               **{k: cfg.get(k) for k in ("send", "user", "assistant", "busy", "strip", "mode", "status", "segment", "attach", "pace", "loggedOut", "card")}}
     return run_script(target, PAGE_SCRIPT.replace("__CFG__", json.dumps(payload)), timeout_s + 60)
 
 

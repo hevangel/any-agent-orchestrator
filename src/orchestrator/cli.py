@@ -564,6 +564,8 @@ def cmd_web(args):
         print(f"  {target:16} {'OK ' if good else 'NO '} {detail}")
         if result.get("taskStatus"):
             print(f"  {'':16} task: {result['taskStatus']}")
+        if target == "gemini":
+            _print_gemini_question(result.get("question"))
         if result.get("thinking"):
             print(result["thinking"], file=sys.stderr)
         if result.get("reply"):
@@ -604,11 +606,30 @@ def cmd_chats(args):
         "ungroup": {"chat": getattr(args, "chat", None)},
         "new-group": {"group": getattr(args, "name", None), "chat": getattr(args, "chat", None)},
         "delete-group": {"group": getattr(args, "name", None)},
+        "auto": {},
+        "attention": {"chat": getattr(args, "chat", None)},
+        "answer": {"chat": getattr(args, "chat", None), "choice": getattr(args, "choice", None),
+                   "text": getattr(args, "text", None)},
     }[op]
     if op == "new-group" and kwargs["chat"]:  # create the group by moving the chat into it
         op, kwargs = "move", {"chat": kwargs["chat"], "group": kwargs["group"], "create": True}
     if op == "groups":
         kwargs["allGroups"] = True  # every group, not only the ones the sidebar shows
+    if op in ("attention", "answer", "auto") and args.target != "gemini":
+        print(f"  chats {op} is only for gemini" + (" (Codex: aao codex attention|answer)" if args.target == "chatgpt" else ""),
+              file=sys.stderr)
+        return 1
+    if op == "auto":
+        # progress goes to stderr under --json, so stdout stays one document
+        report = lambda line: print(line, file=sys.stderr if args.json else sys.stdout, flush=True)
+        result = web_chats.auto_answer(args.chat, args.times, wait_s=args.wait, report=report)
+        if args.json:
+            print(json.dumps(result, indent=1))
+        else:
+            print(f"  stopped after {len(result['clicked'])}/{args.times}: {result.get('reason') or result.get('error')}"
+                  + (f"  {result['url']}" if result.get("url") else ""))
+            _print_gemini_question(result.get("question"))
+        return 0 if result["ok"] else 1
     result = web_chats.session(args.target, "list" if op == "groups" else op, **kwargs)
     if args.json:
         print(json.dumps(result, indent=1))
@@ -633,6 +654,28 @@ def cmd_chats(args):
         print(f"    reply: {(result.get('reply') or '')[:1500]}")
         if result.get("actions"):
             print(f"    buttons: {', '.join(result['actions'])}")
+        _print_gemini_question(result.get("question"))
+    elif op == "attention" and result.get("ok"):
+        for c in result["chats"]:
+            print(f"  {c.get('title') or ''}  [{c.get('taskStatus') or c.get('status') or 'idle'}]  {c['url']}")
+            _print_gemini_question(c.get("question"))
+            if not c.get("question"):
+                print("    waiting for you, but no question could be read: open the chat")
+        if result.get("working"):
+            print("  still working; no question yet")
+        elif not result["chats"]:
+            print(f"  nothing waiting ({result['checked']} chat(s) checked)")
+            if not args.chat:
+                print("  only Task badges are scanned; name a chat to find a question in it")
+        if result.get("skipped"):
+            print(f"  {result['skipped']} more waiting chat(s) not opened")
+    elif op == "answer":
+        if result.get("ok"):
+            print(f"  sent: {result['sent'][:200]}  {result['url']}")
+        else:
+            print(f"  NO {result.get('reason') or result.get('error')}")
+            if result.get("choices"):
+                print(f"      choices: {', '.join(result['choices'])}")
     elif op == "search" and result.get("results") is not None:
         for c in result["results"]:
             print(f"  {c['type'] or '':13} {c['title'][:60]:60} {c['url'] or c['id']}")
@@ -650,6 +693,18 @@ def cmd_chats(args):
         for m in result.get("matches") or []:
             print(f"      {m['id']}  {m['title']}")
     return 0 if result.get("ok") else 1
+
+
+def _print_gemini_question(q, indent="    "):
+    if not q:
+        return
+    print(f"{indent}question{'' if q.get('blocking') else ' (optional)'}: {q.get('text') or ''}")
+    for number, choice in enumerate(q.get("choices") or [], 1):
+        print(f"{indent}  {number}. {choice}")
+    if q.get("freeText"):
+        print(f"{indent}  or your own answer (--text)")
+    if q.get("buttons"):
+        print(f"{indent}  buttons: {', '.join(q['buttons'])}")
 
 
 def _print_question(q, indent="    "):
@@ -1336,6 +1391,17 @@ def main(argv=None):
     o.add_argument("chat")
     o.add_argument("--group", "--section", "--project", "--notebook", dest="group",
                    help="gemini: read a chat inside this notebook")
+    o = ops.add_parser("attention", help="gemini: questions waiting for an answer, one chat or all waiting tasks")
+    o.add_argument("chat", nargs="?")
+    o = ops.add_parser("answer", help="gemini: answer a chat's question with one of its choices or free text")
+    o.add_argument("chat")
+    how = o.add_mutually_exclusive_group(required=True)
+    how.add_argument("--choice", help="a choice's number or exact label")
+    how.add_argument("--text", help="free-text reply")
+    o = ops.add_parser("auto", help="gemini: click the first choice of each question, N times, waiting in between")
+    o.add_argument("chat")
+    o.add_argument("--times", type=int, required=True, help="how many questions to answer")
+    o.add_argument("--wait", type=int, default=1800, help="seconds to wait for each question (default 1800)")
     o = ops.add_parser("move", help="move a chat or session into a section")
     o.add_argument("chat")
     o.add_argument("group", metavar="section")
