@@ -405,3 +405,26 @@ def test_one_off_uncertain_send_never_replays(tmp_path, monkeypatch):
         fleet.tick_schedules(path=path)
     result, = fleet.tick_schedules(path=path)
     assert "Delivery unconfirmed" in result["error"] and result["schedule"]["finished_at"]
+
+
+def test_agents_preview_uses_latest_snapshot_without_live_calls(tmp_path, monkeypatch):
+    from orchestrator import server
+
+    path = tmp_path / "machines.json"
+    monkeypatch.setitem(server.API_FILES, "machines", path)
+    monkeypatch.setattr(fleet, "load_schedules", lambda: [{"id": "latest"}])
+    monkeypatch.setattr(fleet, "list_agents", lambda **_: pytest.fail("preview must not use SSH"))
+    monkeypatch.setattr(fleet, "launch_options", lambda: pytest.fail("preview must not call herdr"))
+    assert server.agents_preview()["live"]["agents"] == []
+    path.write_text(json.dumps({"collected_at": "2026-12-23T01:00:00+00:00", "machines": [
+        {"class": "local", "label": "my-pc", "herdr": {"agents": [{"name": "worker", "pane_id": "p"}]}},
+        {"class": "ssh", "label": "server", "herdr": {"agents": [{"name": "other"}]}},
+        {"class": "cloud", "label": "cloud", "herdr": {"agents": [{"name": "ignore"}]}}
+    ]}), encoding="utf8")
+    options = {"machines": ["local", "server"]}
+    cache = ({"collected_at": "2026-12-23T00:00:00+00:00", "agents": []}, options)
+    preview = server.agents_preview(cache)
+    assert [a["machine"] for a in preview["live"]["agents"]] == ["local", "server"]
+    assert preview["options"] == options and preview["schedules"] == [{"id": "latest"}]
+    cache[0]["collected_at"] = "2026-12-23T02:00:00+00:00"
+    assert server.agents_preview(cache)["live"] == cache[0]

@@ -92,3 +92,8 @@ uv run aao schedules add --to local:worker --prompt "Check progress" --cron "0 9
 ```
 
 Use `--wait-for-idle` alone to start checking at the next tick. Scheduled timestamps are stored in UTC in `state/schedules.json`. A date with an explicit UTC offset is also accepted by the CLI.
+
+
+### Agents page loading
+
+On first load the browser requests `/api/agents/preview` alongside the live `/api/agents` request. The preview uses the most recent complete herdr query held in server memory or the newer machine snapshot, plus the current schedules. No SSH probes run in the preview. Saved rows are labelled while live results arrive. Launch options come from the previous full query or load with the first live response. The cloud list loads independently. Query live always requests a fresh fleet listing. Updating schedules reads only the schedules endpoint.

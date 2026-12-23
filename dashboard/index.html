@@ -347,9 +347,23 @@ async function postJson(path, body) {
   const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
   return r.json();
 }
-async function refreshAgentsPanel() {
-  agentsBundle = await api("agents");
-  renderAgents(agentsBundle, { force: true });
+let agentsRequest = 0;
+async function refreshAgentsPanel(force = true) {
+  const request = ++agentsRequest;
+  const data = await api("agents");
+  if (request !== agentsRequest) return;
+  if (!data.live) {
+    agentsNotice = "Live query failed. Showing the last available rows.";
+    if (agentsBundle) renderAgents(agentsBundle, {force});
+    return;
+  }
+  if (agentsNotice.startsWith("Live query failed")) agentsNotice = "";
+  renderAgents(data, {force});
+}
+async function refreshSchedulesPanel() {
+  const data = await api("schedules");
+  if (data.schedules) agentsBundle.schedules = data.schedules;
+  renderAgents(agentsBundle, {force:true});
 }
 function renderLiveAgentsCard() {
   const live = (agentsBundle && agentsBundle.live) || {};
@@ -381,7 +395,9 @@ function renderLiveAgentsCard() {
     h("div", { class: "links", style: "justify-content:space-between;align-items:center" },
       h("h3", { style: "margin:0" }, "Running Agents", h("span", { class: "chip" }, `${list.length} sessions`),
         h("span", { class: "meta", style: "margin-left:8px;font-weight:400" }, "click rows to select/unselect for multi-agent send")),
-      h("button", { class: "btn-sm", onclick: refreshAgentsPanel }, "Query live")),
+      h("span", {class:"meta", role:"status"}, agentsBundle?.preview ?
+        (live.collected_at ? "Saved " + fmtLocal(live.collected_at) + " · checking live…" : "Saved snapshot · checking live…") : "",
+        " ", h("button", { class: "btn-sm", onclick: () => refreshAgentsPanel() }, "Query live"))),
     renderCloudTools(providers),
     list.length ? h("div", { class: "table-wrap" }, h("table", {},
       h("tr", {}, ...["", "Machine", "Name", "Agent", "Status", "Dir/Repo", "Title", "Actions"].map(t => h("th", {}, t))),
@@ -513,7 +529,7 @@ function renderSendBox(statusEl) {
         if (!res.ok) { statusEl.textContent = agentsNotice = `Error: ${res.error}`; return; }
         statusEl.textContent = agentsNotice = `Scheduled for ${targets.length} agent(s); next run ${fmtLocal(res.schedule.next_run_at)}.`;
         Object.assign(sendDraft, { text:"", every:"", cron:"", after:"", at:"", repeat:false, idle:false, wait:false });
-        await refreshAgentsPanel();
+        await refreshSchedulesPanel();
         return;
       }
       const res = await postJson("/api/agents/input", { targets, text });
@@ -726,15 +742,15 @@ function renderSchedulesCard() {
             !s.finished_at && h("button", { class: "btn-sm", onclick: async () => {
               const res = await postJson("/api/schedules/run", { id: s.id });
               msg.textContent = res.ok ? `Ran: ${res.schedule.last_status}.` : `Error: ${res.error}`;
-              await refreshAgentsPanel();
+              await refreshSchedulesPanel();
             } }, "Run now"), " ",
             !s.finished_at && h("button", { class: "btn-sm", onclick: async () => {
               await postJson("/api/schedules/toggle", { id: s.id, enabled: !s.enabled });
-              await refreshAgentsPanel();
+              await refreshSchedulesPanel();
             } }, s.enabled ? "Pause" : "Resume"), " ",
             h("button", { class: "btn-sm danger", onclick: async () => {
               await postJson("/api/schedules/delete", { id: s.id });
-              await refreshAgentsPanel();
+              await refreshSchedulesPanel();
             } }, "Delete")));
       })))
       : h("p", { class: "meta" }, "No scheduled prompts yet."),
@@ -745,10 +761,27 @@ function renderAgents(data, { force = false } = {}) {
   const sec = $("#tab-agents");
   // The 30 s auto-refresh must not wipe a prompt being typed or close the cron builder.
   const busy = document.querySelector("dialog.cron-dialog[open]") || document.activeElement?.closest?.("#tab-agents .send-box");
-  if (busy && !force && data) return;
+  if (busy && !force && data) {
+    // Finish showing a live result as soon as editing ends, without moving the cursor.
+    const container = busy.closest("dialog") || busy;
+    if (!container.dataset.pendingUpdate) {
+      container.dataset.pendingUpdate = "1";
+      container.addEventListener(container.matches("dialog") ? "close" : "focusout", () => {
+        delete container.dataset.pendingUpdate;
+        setTimeout(() => { if (container.isConnected || container.matches("dialog")) renderAgents(agentsBundle); }, 0);
+      }, {once:true});
+    }
+    return;
+  }
+  if ($("#agent-launch") && $("#running-agents")) {
+    $("#running-agents").replaceWith(renderLiveAgentsCard());
+    $("#agent-launch").nextElementSibling.replaceWith(renderSchedulesCard());
+    return;
+  }
   fill(sec,
     renderLiveAgentsCard(),
-    h("div", { class: "agent-tools" }, $("#agent-launch") || renderLaunchCard(), renderSchedulesCard()));
+    h("div", { class: "agent-tools" }, (agentsBundle?.options ? renderLaunchCard()
+      : h("div", {class:"card meta"}, "Loading launch options…")), renderSchedulesCard()));
 }
 /* Cloud agents: sessions hosted by the AI labs (state/cloud.json, refreshed every 2 min). */
 let cloudBundle = null;
@@ -1269,13 +1302,14 @@ function renderPrices(data) {
 }
 
 /* -------------------------------------------------------------------- boot */
-const RENDER = { projects: renderProjects, agents: renderAgents, cloud: renderCloud, machines: renderMachines, quotas: renderQuotas, usage: renderUsage, "free-tokens": renderFree, prices: renderPrices };
+const RENDER = { projects: renderProjects, cloud: renderCloud, machines: renderMachines, quotas: renderQuotas, usage: renderUsage, "free-tokens": renderFree, prices: renderPrices };
 async function load() {
-  // Draw each tab as soon as its own data arrives: snapshot tabs answer in milliseconds, while the
-  // Agents tab asks every herdr machine live over SSH and takes seconds.
-  if (!agentsBundle && !$("#tab-agents").childElementCount)
-    $("#tab-agents").replaceChildren(h("p", { class: "meta" }, "Asking herdr for running agents on every machine…"));
-  await Promise.all(Object.entries(RENDER).map(async ([name, fn]) => fn(await api(name))));
+  // Race the cheap preview against the live query. A late preview must never replace live rows.
+  if (!agentsBundle) api("agents/preview").then(data => {
+    if (!agentsBundle && data.live) renderAgents(data);
+  });
+  await Promise.all([refreshAgentsPanel(false),
+    ...Object.entries(RENDER).map(async ([name, fn]) => fn(await api(name)))]);
   $("#updated").textContent = "Updated " + new Date().toLocaleTimeString() + " · auto-refresh every 30 s";
 }
 document.querySelectorAll("nav [data-tab]").forEach(b => b.addEventListener("click", () => {
@@ -1293,7 +1327,7 @@ $("#refresh").addEventListener("click", async () => {
   btn.textContent = "Refreshing…";
   $("#updated").textContent = collector ? `Refreshing ${collector}…` : "Refreshing…";
   try {
-    if (collector === "cloud") { await refreshCloud(); await load(); return; }
+    if (collector === "cloud") { await Promise.all([refreshCloud(), refreshAgentsPanel(false)]); return; }
     const tasks = [load()];
     if (collector) tasks.push(fetch(`/api/refresh?what=${encodeURIComponent(collector)}`, { method: "POST" }));
     await Promise.all(tasks);

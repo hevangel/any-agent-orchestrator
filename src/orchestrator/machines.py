@@ -62,6 +62,8 @@ def summarize_herdr_agents(payload):
             "cwd": agent.get("cwd"),
             "title": agent.get("terminal_title_stripped") or agent.get("terminal_title"),
             "pane_id": agent.get("pane_id"),
+            "name": agent.get("name") or agent.get("agent_name"),
+            "workspace_id": agent.get("workspace_id"),
         })
     return {"counts": counts, "agents": rows}
 

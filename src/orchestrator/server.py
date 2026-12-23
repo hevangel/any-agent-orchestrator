@@ -76,6 +76,24 @@ def projects_payload():
     return {"projects": out}
 
 
+def agents_preview(cached=None):
+    """Read the last complete fleet without starting subprocesses or waiting for SSH."""
+    from orchestrator import fleet
+
+    snapshot = read_json(API_FILES["machines"]) or {}
+    live, options = cached or (None, None)
+    if not live or (snapshot.get("collected_at") or "") > (live.get("collected_at") or ""):
+        agents = []
+        for machine in snapshot.get("machines") or []:
+            if machine.get("class") not in ("local", "ssh"):
+                continue
+            label = "local" if machine["class"] == "local" else machine.get("label")
+            if label:
+                agents.extend({**a, "machine": label} for a in (machine.get("herdr") or {}).get("agents") or [])
+        live = {"agents": agents, "collected_at": snapshot.get("collected_at")}
+    return {"live": live, "options": options, "preview": True, "schedules": fleet.load_schedules()}
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(DASHBOARD_DIR), **kwargs)
@@ -113,11 +131,17 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(_status)
             if name == "projects":
                 return self._json(projects_payload())
+            if name == "agents/preview":
+                return self._json(agents_preview(getattr(self.server, "last_agents", None)))
             if name == "agents":
                 machine = (parse_qs(url.query).get("machine") or [None])[0]
+                live = fleet.list_agents(machine=machine)
+                options = fleet.launch_options()
+                if not machine:
+                    self.server.last_agents = (live, options)
                 return self._json({
-                    "live": fleet.list_agents(machine=machine),
-                    "options": fleet.launch_options(),
+                    "live": live,
+                    "options": options,
                     "schedules": fleet.load_schedules(),
                 })
             if name == "schedules":
