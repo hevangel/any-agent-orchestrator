@@ -58,13 +58,15 @@ def test_antigravity_groups_remaining_and_relative_reset():
     assert not quota_screens.parse_screen("antigravity", "GEMINI MODELS\nContext remaining 25%")
 
 
-def test_panel_reader_captures_all_pages_and_closes_only_its_workspace(monkeypatch):
+def test_panel_reader_captures_all_pages_and_closes_only_its_tab(monkeypatch):
     calls, page = [], [AGY_TOP]
 
     def herdr(machine, *args, **kwargs):
         calls.append(args)
-        if args[:2] == ("workspace", "create"):
-            return True, {"result": {"workspace": {"workspace_id": "own"}, "root_pane": {"pane_id": "own:p1"}}}, None
+        if args[:2] == ("workspace", "list"):
+            return True, {"result": {"workspaces": [{"label": "aao-quotas", "workspace_id": "shared"}]}}, None
+        if args[:2] == ("tab", "create"):
+            return True, {"result": {"tab": {"tab_id": "own"}, "root_pane": {"pane_id": "own:p1"}}}, None
         if args[:2] == ("agent", "read"):
             return True, {"result": {"text": page[0]}}, None
         if args[:2] == ("agent", "send-keys"):
@@ -78,7 +80,7 @@ def test_panel_reader_captures_all_pages_and_closes_only_its_workspace(monkeypat
     assert not result["error"] and result["accounts"][0]["provider"] == "agy"
     assert len(result["accounts"][0]["windows"]) == 5
     assert ("agent", "send-keys", "reader", *("down",) * 20) in calls
-    assert calls[-1] == ("workspace", "close", "own")
+    assert calls[-1] == ("tab", "close", "own")
 
 
 # Antigravity's panel after Argon joined the Gemini group (29 lines): the scrolled page starts
@@ -126,8 +128,10 @@ def _paged_reader(monkeypatch, top, scrolled):
 
     def herdr(machine, *args, **kwargs):
         calls.append(args)
-        if args[:2] == ("workspace", "create"):
-            return True, {"result": {"workspace": {"workspace_id": "own"}, "root_pane": {"pane_id": "own:p1"}}}, None
+        if args[:2] == ("workspace", "list"):
+            return True, {"result": {"workspaces": [{"label": "aao-quotas", "workspace_id": "shared"}]}}, None
+        if args[:2] == ("tab", "create"):
+            return True, {"result": {"tab": {"tab_id": "own"}, "root_pane": {"pane_id": "own:p1"}}}, None
         if args[:2] == ("agent", "read"):
             return True, {"result": {"text": page[0]}}, None
         if args[:2] == ("agent", "send-keys"):
@@ -146,7 +150,7 @@ def test_panel_reader_merges_a_scrolled_page_without_its_heading(monkeypatch):
     assert result["error"] is None
     assert [(w["scope"], w["name"]) for w in result["accounts"][0]["windows"]] == [
         ("Gemini", "weekly"), ("Gemini", "5-hour"), ("Claude/GPT", "weekly")]
-    assert calls[-1] == ("workspace", "close", "own")
+    assert calls[-1] == ("tab", "close", "own")
 
 
 def test_unreadable_later_page_keeps_the_pages_already_read(monkeypatch):
@@ -160,8 +164,10 @@ def test_kiro_launches_chat_before_permission_arguments(monkeypatch):
     launches = []
 
     def herdr(machine, *args, **kwargs):
-        if args[:2] == ("workspace", "create"):
-            return True, {"result": {"workspace": {"workspace_id": "own"}, "root_pane": {"pane_id": "own:p1"}}}, None
+        if args[:2] == ("workspace", "list"):
+            return True, {"result": {"workspaces": [{"label": "aao-quotas", "workspace_id": "shared"}]}}, None
+        if args[:2] == ("tab", "create"):
+            return True, {"result": {"tab": {"tab_id": "own"}, "root_pane": {"pane_id": "own:p1"}}}, None
         return True, {"result": {"text": KIRO}}, None
 
     def start(cli, machine, pane, args, **kwargs):
