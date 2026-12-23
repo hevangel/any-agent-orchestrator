@@ -124,6 +124,8 @@ def test_collect_attaches_plan_prices_from_the_json(monkeypatch):
     for name in ("collect_screen_accounts", "collect_web_accounts"):
         monkeypatch.setattr(quotas, name, lambda rows, errors: rows)
     monkeypatch.setattr(quotas, "collect_copilot_accounts", lambda rows, errors, env=None: rows)
+    monkeypatch.setattr(quotas, "collect_zai_accounts", lambda rows, errors, env=None: rows)
+    monkeypatch.setattr(quotas, "collect_command_accounts", lambda rows, errors: rows)
     monkeypatch.setattr(quotas, "from_codex_logs", lambda: [])
     monkeypatch.setattr(plan_prices, "load", lambda path=None: TABLE)
     monkeypatch.setattr("orchestrator.config.accounts", lambda settings=None: [])

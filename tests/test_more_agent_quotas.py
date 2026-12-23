@@ -200,5 +200,7 @@ def test_deepseek_and_devin_are_never_reported(monkeypatch):
     monkeypatch.setattr(quotas, "collect_screen_accounts", lambda rows, errors: rows)
     monkeypatch.setattr(quotas, "collect_web_accounts", lambda rows, errors: rows)
     monkeypatch.setattr(quotas, "collect_copilot_accounts", lambda rows, errors, env=None: rows)
+    monkeypatch.setattr(quotas, "collect_zai_accounts", lambda rows, errors, env=None: rows)
+    monkeypatch.setattr(quotas, "collect_command_accounts", lambda rows, errors: rows)
     monkeypatch.setattr(quotas, "from_codex_logs", lambda: [])
     assert [a["provider"] for a in quotas.collect()["accounts"]] == ["copilot"]

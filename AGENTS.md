@@ -107,6 +107,7 @@ uv run aao code sessions|read <s>|send <s> --prompt ..|new --prompt .. [--repo -
 uv run aao code projects|project <name>|project-send <name> --prompt ..   # Projects (beta)
 uv run aao flow status|projects|new [--title]|read <p> [--type]|download <p> <media> [--to --quality]|upload <p> <file>..|options|delete <p> --yes   # Google Flow projects and media; upscales spend credits
 uv run aao web quota muse|flow|gemini [--json]   # read-only, headless (no window; an already open browser gets a background tab): Muse weekly limit and top-up tokens, Flow credits, Gemini usage limits (also on the Quotas tab)
+uv run aao web style gemini list|get|add|edit|delete [<@handle>] [--name --reference --asset --guidelines --colour ...]   # Nano Banana 3 custom styles (web_gemini_styles.py); delete needs --yes
 uv run aao web library gemini [--type all|media|documents] [--limit N] [--json]   # list Gemini Library documents and media
 uv run aao web download gemini (--item N|TITLE ... | --all) [--limit N] [--out DIR] [--json]   # download media from Gemini Library
 uv run aao web close [--all] [--force]    # closes this --session tab (or Chrome when idle / --force; AAO_WEB_KEEP_OPEN=0 closes when idle)
