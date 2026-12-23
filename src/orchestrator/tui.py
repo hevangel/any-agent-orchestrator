@@ -297,7 +297,7 @@ def render_cloud_table(cloud):
         if not tasks:
             tbl.add_row(str(p.get("label")), escape(str(p.get("error") or "no sessions")), "", "", "")
         for t in tasks:
-            tbl.add_row(str(p.get("label")), escape(str(t.get("title") or t.get("id") or "")), str(t.get("state") or ""),
+            tbl.add_row(str(p.get("label")), escape(str(t.get("title") or t.get("id") or "")), escape(" ".join(filter(None, (t.get("state"), t.get("limit_reset"))))),
                         str(t.get("repo") or ""), str(t.get("updated_at") or "")[:16].replace("T", " "))
     if not providers:
         tbl.add_row("—", "no cloud snapshot yet (uv run aao collect cloud)", "", "", "")

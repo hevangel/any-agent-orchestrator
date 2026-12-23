@@ -15,7 +15,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from orchestrator import probe
+from orchestrator import cloud_limits, probe
 
 PROBE_SOURCE = Path(probe.__file__).read_text(encoding="utf-8")
 SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
@@ -155,6 +155,7 @@ def normalize_codex(payload):
         tasks.append(_task("codex", t.get("id"), t.get("title"), status, t.get("url"),
                            env.get("label") if isinstance(env, dict) else env,
                            t.get("updated_at") or t.get("updatedAt")))
+        cloud_limits.apply_limit(tasks[-1], t)
     return tasks
 
 
@@ -171,9 +172,13 @@ def normalize_kiro(payload):
                 continue
             # Kiro Web opens a session at app.kiro.dev/session/<sessionId> (EU profiles: eu-central-1.app.kiro.dev)
             url = f"{KIRO_WEB}/session/{s['sessionId']}" if s.get("sessionId") else None
-            tasks.append(_task("kiro", s.get("sessionId"), s.get("title"), s.get("status"), url,
+            status = s.get("status")
+            if isinstance(status, dict):
+                status = status.get("state") or status.get("type")
+            tasks.append(_task("kiro", s.get("sessionId"), s.get("title"), status, url,
                                repo=", ".join(s["repos"]) if isinstance(s.get("repos"), list) else s.get("repo"),
                                updated=s.get("updatedAt")))
+            cloud_limits.apply_limit(tasks[-1], s)
     tasks.sort(key=lambda t: t["updated_at"] or "", reverse=True)
     return tasks
 
@@ -254,6 +259,7 @@ def refresh_claude_cloud():
     if listing.get("ok") is False:
         return {"ok": False, "error": listing.get("error") or "could not read claude.ai/code"}
     tasks = normalize_claude_web(listing)
+    cloud_limits.inspect_sessions("claude", tasks)
     write_json(STATE_DIR / CLAUDE_CLOUD_FILE, {"read_at": datetime.now(timezone.utc).isoformat(), "tasks": tasks})
     return {"ok": True, "tasks": tasks}
 
@@ -265,7 +271,8 @@ def refresh_codex_cloud(listing=None):
 
     from orchestrator.state import STATE_DIR, write_json
 
-    if listing is None:
+    manual = listing is None
+    if manual:
         from orchestrator import web_codex
 
         listing = web_codex.session("threads", timeout_s=120)
@@ -274,6 +281,8 @@ def refresh_codex_cloud(listing=None):
     if not any(t.get("runsOn") for t in listing.get("threads") or []):
         return {"ok": False, "error": "No Codex thread environments visible. Cloud list unverified."}
     tasks = normalize_codex_web(listing)
+    if manual:
+        cloud_limits.inspect_sessions("codex", tasks)
     write_json(STATE_DIR / CODEX_CLOUD_FILE, {"read_at": datetime.now(timezone.utc).isoformat(), "tasks": tasks})
     return {"ok": True, "tasks": tasks}
 
@@ -297,6 +306,7 @@ def refresh_antigravity_cloud():
         if web_antigravity.CONVERSATION.fullmatch(key):
             url = web_antigravity._conversation_url("c/" + key)
             tasks[key] = _task("antigravity", key, row.get("title"), "unknown", url)
+    cloud_limits.inspect_sessions("antigravity", tasks.values())
     data = {"read_at": datetime.now(timezone.utc).isoformat(), "tasks": list(tasks.values())}
     write_json(STATE_DIR / ANTIGRAVITY_CLOUD_FILE, data)
     return {"ok": True, **data}

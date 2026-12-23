@@ -51,7 +51,7 @@ def cmd_collect(args):
                 for p in data["providers"]:
                     print(f"  {p['label']:22} {p['status']:12} {len(p['tasks'])} session(s)  {p.get('web_read_at') or ''}  {p.get('error') or ''}")
                     for t in p["tasks"]:
-                        print(f"      {t['state']:12} {(t['title'] or t['id'] or '')[:60]}")
+                        print(f"      {t['state']:12} {t.get('limit_reset') or ''} {(t['title'] or t['id'] or '')[:60]}")
             elif name == "quotas":
                 for a in data["accounts"]:
                     print(f"  {a['provider']:10} {a.get('plan') or '':10} [{a['source']}]")

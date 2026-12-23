@@ -145,6 +145,7 @@ def test_claude_status_before_environment():
 
 def test_antigravity_cloud_only_and_failed_read_retains_cache(monkeypatch, tmp_path):
     from orchestrator import state, web_antigravity
+    monkeypatch.setattr(machines.cloud_limits, "inspect_sessions", lambda *_: None)
 
     monkeypatch.setattr(state, "STATE_DIR", tmp_path)
     key = "12345678-1234-1234-1234-123456789abc"

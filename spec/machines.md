@@ -51,6 +51,8 @@ All herdr control is a deterministic procedure in `src/orchestrator/drivers.py`:
 
 ## Cloud agents (AI labs)
 
+Manual cloud refresh checks failed Claude sessions, idle Codex cloud threads and visible Antigravity cloud conversations for explicit provider error banners in temporary background tabs. The check can take several seconds per session. Codex and Kiro CLI listings also supply structured status and error fields when available. The Agents page, TUI and CLI show the reported limit in State and include reset text when supplied. This describes the session's last error. It does not establish whether the account is still blocked. Missing evidence leaves the original state unchanged. Scheduled collection reuses cached browser results and never opens session pages.
+
 Hosted agents run in the provider's VM against a GitHub repo and deliver a diff or PR. They have no CPU/RAM we can see; what matters is session state and the plan quota they consume (Quotas tab). The `cloud` collector (`aao collect cloud`, every 2 min in `aao serve`, `state/cloud.json`) lists them on the **Agents** tab, in the Cloud agents card to the right of Launch and Scheduled prompts. Manual Refresh reads the three browser lists before collecting CLI results.
 
 | Provider | List / status | Start / follow up | Notes |
