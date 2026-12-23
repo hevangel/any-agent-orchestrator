@@ -29,6 +29,7 @@ The implemented targets and their command surfaces are listed below. Web UIs cha
 | Google Flow Music | `https://www.flowmusic.app/` | Song generation and MP3 downloads for AAO and ArtCraft. Sign in once with `aao web login flow-music`. |
 | Z.ai | `https://chat.z.ai/` | Browser login/status only; a scripted chat turn is not implemented. |
 | AutoClaw (Zwork Remote Control) | `https://autoclaw-remote-web.z.ai/` | Pair a Zwork computer, list sessions, read transcripts, and send prompts to an existing session. |
+| Google Antigravity Web | `https://antigravity.google.com/remote` | Start or continue a cloud Remote Agent using the Gemini browser profile. |
 
 `aao web ask` has reliable, structured turn handling for Claude, ChatGPT, Gemini, and Grok. Muse and Z.ai are declared browser targets, but their recipes have no structured assistant-message or completion selectors; the generic whole-page fallback is not a reliable chat-turn driver. Use `aao code` and `aao codex` for remote coding sessions rather than `aao web ask`.
 
@@ -48,6 +49,14 @@ Turn: open the target's new-chat URL by default (or the resolved existing chat f
 `aao web ask <t> --chat <id|url|title>` continues an existing chat instead of opening a new one (a title is resolved through the chat list below).
 
 A new prompt always reloads the target's new-chat URL first: the shared browser may be left on another chat, a project page or another mode, and the prompt would land there (seen on Grok, where a reused project page put the new chat into the project). Targets with several modes on one page declare `mode` (chatgpt: switch to ChatGPT, since Codex mode shares the page, and pick Chat rather than Work on a new chat; see the ChatGPT chat list below).
+
+## Antigravity Remote Agents
+
+Use `aao web status antigravity --json` to check the Google login. Antigravity, Gemini, and Flow share the Gemini Chrome profile. If Google asks for sign-in, use `aao web login antigravity` and sign in by hand.
+
+Run `aao web ask antigravity --prompt "Summarize this idea" --json` to start a standalone cloud conversation. The driver selects Remote, No Project, and Request Review before sending. `--chat <url|uuid>` continues an existing cloud conversation with Request Review. Use the URL from the command output for a follow-up, especially when the conversation came from a cloud project. Text prompts are supported. Handle review requests in the web app.
+
+`--timeout` limits how long AAO waits for a reply after sending. The cloud run can continue after a timeout, and the result includes its URL when available. `--expect` matches the reply against a regular expression. Use separate AAO tabs for concurrent conversations and coordinate so only one runner sends to a given conversation at a time. See the [Google Remote Agents guide](https://antigravity.google/docs/remote-agents/).
 
 ## AutoClaw remote sessions (`src/orchestrator/web_autoclaw.py`)
 

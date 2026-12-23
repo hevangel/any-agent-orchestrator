@@ -76,6 +76,7 @@ All implemented web drivers use `playwright-cli` with persistent profiles (`~/.a
 | **Google Flow Music** (`flowmusic.app`) | `aao web login\|status\|audio\|close flow-music` (`--lyrics`, `--style`, `--length`, `--instrumental`, `--song`) | Song library listing / history management |
 | **Muse** (`muse.ai`) | `aao web login\|status\|image\|video\|audio\|library\|download\|quota\|close muse` (multi-reference images, `--file`, `--aspect`, `--voice` TTS); `aao chats muse` (`list`, `search`, `read`); `aao media-serve` ArtCraft/Craft AI bridge | Structured assistant-turn / completion selectors for `aao web ask muse`; chat pin/folder management (`pin`, `unpin`, `move`) |
 | **AutoClaw** (`autoclaw-remote-web.z.ai`) | `aao web login\|status\|sessions\|read\|ask\|close autoclaw` | Automated pairing/approval or creating brand-new Zwork sessions from CLI |
+| **Google Antigravity Web** (`antigravity.google.com`) | `aao web login\|status\|ask\|tabs\|close antigravity`. `ask` sends prompts to a standalone Remote Agent or continues a cloud conversation by URL or UUID. | Cloud project management, connected computers, and approval actions |
 | **Z.ai** (`chat.z.ai`) | `aao web login\|status\|close zai` | Scripted chat turns (`aao web ask zai` structured selectors); chat list/management (`aao chats zai`) |
 
 ### Unimplemented channels
