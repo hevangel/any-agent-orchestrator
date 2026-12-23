@@ -189,6 +189,8 @@ class Handler(SimpleHTTPRequestHandler):
                 entry = fleet.create_schedule(
                     prompt=body.get("prompt") or "",
                     targets=body.get("targets") or [],
+                    one_off=bool(body.get("one_off")), after_minutes=body.get("after_minutes"),
+                    run_at=body.get("run_at"), wait_for_idle=bool(body.get("wait_for_idle")),
                     interval_minutes=body.get("interval_minutes"),
                     cron=body.get("cron") or None,
                     only_when_idle=bool(body.get("only_when_idle")),

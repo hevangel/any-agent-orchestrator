@@ -280,13 +280,13 @@ def render_agents_renderables(live_agents=None, schedules=None, cloud=None):
     for col in ("ID", "Name", "Cadence", "Agents", "State", "Next run", "Last"):
         sched_tbl.add_column(col)
     for s in sched_list:
-        cadence = f"cron {s['cron']}" if s.get("cron") else f"every {s.get('interval_minutes')}m"
+        cadence = fleet.schedule_cadence(s)
         if s.get("only_when_idle"):
             cadence += " · idle only"
         sched_tbl.add_row(
             str(s.get("id") or ""), str(s.get("name") or ""), cadence,
             ", ".join(f"{t.get('machine')}:{t.get('target')}" for t in s.get("targets") or []) or "—",
-            "active" if s.get("enabled") else "paused",
+            "finished" if s.get("finished_at") else "active" if s.get("enabled") else "paused",
             str(s.get("next_run_at") or "—")[:16].replace("T", " "),
             str(s.get("last_status") or "never"),
         )
@@ -620,11 +620,14 @@ class ScheduleModal(_ModalBase):
             yield Label("[bold]Scheduled prompts[/] [dim](sent into the checked running agents; never launches one)[/]")
             yield SelectionList(*choices, id="s-agents")
             yield Input(placeholder="Prompt", id="s-prompt")
+            yield Select([("One-off", "once"), ("Repeat", "repeat")], value="once", allow_blank=False, id="s-mode")
+            yield Input(placeholder="After N minutes (blank for next check)", id="s-after")
+            yield Input(placeholder="Or local date and time YYYY-MM-DD HH:MM", id="s-at")
             yield Input(placeholder="Every N minutes (e.g. 60)", id="s-every")
             yield Input(placeholder="Or cron in local time: min hour day month weekday (e.g. 0 9 * * 1-5)", id="s-cron")
             with Horizontal(classes="modal-row"):
                 yield Switch(value=False, id="s-idle")
-                yield Label("Run only when idle")
+                yield Label("Wait until idle", id="s-idle-label")
             yield Input(placeholder="Name (optional)", id="s-name")
             yield Input(placeholder="Existing schedule ID for pause/resume/run/delete", id="s-id")
             yield Static("", id="s-msg")
@@ -636,6 +639,13 @@ class ScheduleModal(_ModalBase):
                 yield Button("Delete", variant="error", id="s-del")
                 yield Button("Close", id="s-close")
 
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id == "s-mode":
+            once = event.value == "once"
+            for ident in ("s-after", "s-at", "s-every", "s-cron"):
+                self.query_one("#" + ident).display = once == (ident in ("s-after", "s-at"))
+            self.query_one("#s-idle-label", Label).update("Wait until idle" if once else "Run only when idle")
+
     def on_button_pressed(self, event: Button.Pressed) -> None:
         bid = event.button.id
         if bid == "s-close":
@@ -645,14 +655,19 @@ class ScheduleModal(_ModalBase):
         sid = self.query_one("#s-id", Input).value.strip()
         try:
             if bid == "s-add":
-                every = self.query_one("#s-every", Input).value.strip()
+                once = self.query_one("#s-mode", Select).value == "once"
+                idle = self.query_one("#s-idle", Switch).value
+                every = self.query_one("#s-every", Input).value.strip() if not once else ""
+                delay = self.query_one("#s-after", Input).value.strip() if once else ""
                 checked = self.query_one("#s-agents", SelectionList).selected
                 e = fleet.create_schedule(
                     prompt=self.query_one("#s-prompt", Input).value,
                     targets=[{"machine": v.split("\0", 1)[0], "target": v.split("\0", 1)[1]} for v in checked],
                     interval_minutes=int(every) if every else None,
-                    cron=self.query_one("#s-cron", Input).value.strip() or None,
-                    only_when_idle=self.query_one("#s-idle", Switch).value,
+                    one_off=once, after_minutes=int(delay) if delay else None,
+                    run_at=self.query_one("#s-at", Input).value.strip() if once else None,
+                    cron=self.query_one("#s-cron", Input).value.strip() if not once else None,
+                    wait_for_idle=once and idle, only_when_idle=not once and idle,
                     name=self.query_one("#s-name", Input).value.strip() or None,
                 )
                 msg.update(f"Created {e['id']}")

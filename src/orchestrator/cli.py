@@ -197,8 +197,8 @@ def cmd_schedules(args):
             print(json.dumps({"schedules": rows}, indent=2))
             return 0
         for s in rows:
-            cadence = f"cron {s['cron']}" if s.get("cron") else f"every {s.get('interval_minutes')}m"
-            state = "active" if s.get("enabled") else "paused"
+            cadence = fleet.schedule_cadence(s)
+            state = "finished" if s.get("finished_at") else "active" if s.get("enabled") else "paused"
             idle = " idle-only" if s.get("only_when_idle") else ""
             to = ",".join(f"{t['machine']}:{t['target']}" for t in s.get("targets") or []) or "(launch: unsupported)"
             print(f"{s['id']}  {state:6}  {cadence:18}{idle}  {to}  next={s.get('next_run_at') or '-'}  {s['name']}")
@@ -207,7 +207,8 @@ def cmd_schedules(args):
         try:
             entry = fleet.create_schedule(
                 prompt=args.prompt, targets=args.to, interval_minutes=args.every, cron=args.cron,
-                only_when_idle=args.only_when_idle, name=args.name,
+                only_when_idle=args.only_when_idle, name=args.name, after_minutes=args.after,
+                run_at=args.at, wait_for_idle=args.wait_for_idle,
             )
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
@@ -220,7 +221,7 @@ def cmd_schedules(args):
     if args.op in ("pause", "resume"):
         try:
             entry = fleet.set_schedule_enabled(args.id, enabled=(args.op == "resume"))
-        except KeyError as exc:
+        except (KeyError, ValueError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
         print(json.dumps({"ok": True, "schedule": entry}, indent=2) if args.json else f"{entry['id']}: {'active' if entry['enabled'] else 'paused'}")
@@ -228,7 +229,7 @@ def cmd_schedules(args):
     if args.op == "run":
         try:
             res = fleet.run_schedule_now(args.id)
-        except KeyError as exc:
+        except (KeyError, ValueError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
         print(json.dumps(res, indent=2) if args.json else
@@ -237,13 +238,17 @@ def cmd_schedules(args):
     if args.op == "delete":
         try:
             fleet.delete_schedule(args.id)
-        except KeyError as exc:
+        except (KeyError, ValueError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
         print(json.dumps({"ok": True}) if args.json else f"deleted {args.id}")
         return 0
     if args.op == "tick":
-        ran = fleet.tick_schedules()
+        try:
+            ran = fleet.tick_schedules()
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
         print(json.dumps({"ran": ran}, indent=2) if args.json else f"ran {len(ran)} schedule(s)")
         return 0
     return 1
@@ -1971,6 +1976,9 @@ def main(argv=None):
     o.add_argument("--prompt", required=True)
     o.add_argument("--to", action="append", required=True, metavar="MACHINE:AGENT",
                    help="running agent to send to, by herdr name or pane (local:w8:pB); repeat for several")
+    o.add_argument("--after", type=int, help="send once after N minutes")
+    o.add_argument("--at", help="send once at local YYYY-MM-DDTHH:MM or an ISO date-time with offset")
+    o.add_argument("--wait-for-idle", action="store_true", help="send once when idle, optionally after --at or --after")
     o.add_argument("--every", type=int, help="interval in minutes")
     o.add_argument("--cron", help="5-field cron expression in this computer's local time")
     o.add_argument("--only-when-idle", action="store_true", help="skip an agent that is busy at that moment")

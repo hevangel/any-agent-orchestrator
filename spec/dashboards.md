@@ -72,3 +72,23 @@ On the web dashboard, click a column heading to sort ascending; click again for 
 ## API price table controls
 
 Click a column heading to sort ascending; click again to sort descending. Price columns sort numerically, with missing values last in either direction. The funnel button beside each heading opens a searchable checklist of that column's values, including blanks. Select values and click Apply; filters on different columns combine. Clear filter resets one column, and Clear all filters resets every column. Sorting and applied filters remain in effect during automatic refreshes for the current page session.
+
+## Scheduling prompts
+
+Select one or more rows in Running Agents and enter a prompt. The timing switch defaults to **One-off**.
+
+- **One-off** sends now when both timing fields are blank. Choose **After** for a positive whole number of minutes or **At** for a date and time on the dashboard computer. Setting either clears the other. **Wait until idle** queues the prompt and checks each selected agent separately from the due time onward. Busy, unavailable and unknown agents stay pending. Finished targets receive no further attempts, including after a restart. Unconfirmed sends are reported as errors to avoid duplicate delivery.
+- **Repeat** requires **Every** in minutes or a five-field **Cron** expression in local time. **Run only when idle** skips busy agents for the current occurrence. It does not carry missed runs forward.
+
+Saved prompts require the dashboard server or the refreshing TUI to be running. The scheduler checks approximately once a minute. A manual check is available through `uv run aao schedules tick`. A paused one-off retains its original time. After resuming an overdue one-off, delivery starts at the next check. Run now advances a pending one-off to the current check and still observes the idle setting. Finished entries stay visible until deleted.
+
+The TUI schedule dialog (`s`) has the same modes. An untimed one-off created with Add runs on the next check. For immediate delivery use Send prompt in the control dialog (`a`). The CLI also accepts these forms:
+
+```sh
+uv run aao schedules add --to local:worker --prompt "Check progress" --after 15 --wait-for-idle
+uv run aao schedules add --to cloud:claude:session_ID --prompt "Review changes" --at 2030-04-15T10:30
+uv run aao schedules add --to local:worker --prompt "Check progress" --every 60 --only-when-idle
+uv run aao schedules add --to local:worker --prompt "Check progress" --cron "0 9 * * 1-5"
+```
+
+Use `--wait-for-idle` alone to start checking at the next tick. Scheduled timestamps are stored in UTC in `state/schedules.json`. A date with an explicit UTC offset is also accepted by the CLI.

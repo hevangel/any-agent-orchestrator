@@ -139,10 +139,15 @@ tr.agent-row.selected { background: color-mix(in srgb, var(--s1) 14%, transparen
 .sel-chips { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 12px; margin-top: 8px; }
 /* send / schedule box on the Agents tab */
 .send-box { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
-.send-box input[type=text], .send-box input[type=number], .cron-dialog input, .cron-dialog select { font: inherit; background: var(--page); color: var(--ink); border: 1px solid var(--ring); border-radius: 6px; padding: 5px 8px; }
+.send-box input[type=datetime-local], .send-box input[type=text], .send-box input[type=number], .cron-dialog input, .cron-dialog select { font: inherit; background: var(--page); color: var(--ink); border: 1px solid var(--ring); border-radius: 6px; padding: 5px 8px; }
 .send-line { display: flex; gap: 8px; align-items: center; }
 .send-line .prompt { flex: 1; min-width: 220px; }
 .sched-line { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 12px; color: var(--ink-2); }
+.schedule-mode { display:inline-flex; background:var(--page); border:1px solid var(--ring); border-radius:8px; padding:2px; gap:2px }
+.schedule-mode button { background:transparent; color:var(--ink-2); padding:5px 12px; font:inherit; border:0; border-radius:6px; cursor:pointer }
+.schedule-mode button[aria-pressed=true] { background:var(--ink); color:var(--page); font-weight:600 }
+.sched-fields { display:contents }
+.sched-fields[hidden] { display:none }
 .sched-line label { display: inline-flex; gap: 6px; align-items: center; }
 .sched-line input[type=number] { width: 72px; }
 .cron-field { position: relative; display: inline-flex; }
@@ -432,7 +437,7 @@ function renderLiveAgentsCard() {
 }
 // The prompt box sends now, or, with "every N minutes" or a cron schedule filled in, creates a
 // schedule that sends the same prompt into the selected running agents. The draft survives re-renders.
-const sendDraft = { text: "", every: "", cron: "", idle: false };
+const sendDraft = { text: "", repeat:false, after:"", at:"", wait:false, every: "", cron: "", idle: false };
 const CRON_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M12 14v3l2 1"/></svg>';
 function renderSendBox(statusEl) {
   const n = selectedAgents.size;
@@ -442,22 +447,55 @@ function renderSendBox(statusEl) {
   const cron = h("input", { type: "text", value: sendDraft.cron, placeholder: "0 9 * * 1-5", "aria-label": "Cron schedule" });
   const iconBtn = h("button", { type: "button", class: "cron-icon", title: "Build a cron schedule", "aria-label": "Build a cron schedule" });
   iconBtn.innerHTML = CRON_ICON;
+  const after = h("input", { type:"number", min:"1", value:sendDraft.after, placeholder:"min", "aria-label":"After N minutes" });
+  const at = h("input", { type:"datetime-local", value:sendDraft.at, "aria-label":"Local date and time" });
   const idle = h("input", { type: "checkbox", role: "switch" });
+  const wait = h("input", { type: "checkbox", role: "switch" });
   idle.checked = sendDraft.idle;
+  wait.checked = sendDraft.wait;
   const button = h("button", { class: "btn" });
-  const scheduled = () => Boolean(sendDraft.every || sendDraft.cron);
+  const onceBtn = h("button", {type:"button"}, "One-off");
+  const repeatBtn = h("button", {type:"button"}, "Repeat");
+  const toggle = (input, label) => h("label", {}, h("span", {class:"switch"}, input, h("span", {})), label);
+  const onceFields = h("div", {class:"sched-fields"},
+    h("label", {}, "After", after, "minutes"), h("span", {class:"meta"}, "or"),
+    h("label", {}, "At", at), toggle(wait, "Wait until idle"));
+  const repeatFields = h("div", {class:"sched-fields"},
+    h("label", {}, "Every", every, "minutes"), h("span", {class:"meta"}, "or"),
+    h("label", {}, "Cron", h("span", {class:"cron-field"}, cron, iconBtn)), toggle(idle, "Run only when idle"));
+  const hint = h("span", {class:"meta"});
+  const scheduled = () => Boolean(sendDraft.repeat || sendDraft.after || sendDraft.at || sendDraft.wait);
   const sync = () => {
-    sendDraft.text = prompt.value; sendDraft.every = every.value.trim(); sendDraft.cron = cron.value.trim(); sendDraft.idle = idle.checked;
-    button.textContent = scheduled() ? (n ? `Schedule for ${n}` : "Schedule") : (n > 1 ? `Send to ${n}` : "Send");
+    Object.assign(sendDraft, {text:prompt.value, after:after.value, at:at.value, wait:wait.checked,
+      every:every.value.trim(), cron:cron.value.trim(), idle:idle.checked});
+    onceFields.hidden = sendDraft.repeat;
+    repeatFields.hidden = !sendDraft.repeat;
+    onceBtn.setAttribute("aria-pressed", String(!sendDraft.repeat));
+    repeatBtn.setAttribute("aria-pressed", String(sendDraft.repeat));
+    hint.textContent = sendDraft.repeat ? "Cron uses this computer’s local time." :
+      wait.checked ? "Each agent gets the prompt once when idle, at or after the chosen time." :
+      scheduled() ? "Uses this computer’s local time." : "Leave both fields empty to send now.";
+    button.textContent = scheduled() ? (n ? "Schedule for " + n : "Schedule") : (n > 1 ? "Send to " + n : "Send now");
   };
-  for (const el of [prompt, every, cron]) el.addEventListener("input", sync);
-  idle.addEventListener("change", sync);
+  onceBtn.onclick = () => { sendDraft.repeat = false; sync(); };
+  repeatBtn.onclick = () => { sendDraft.repeat = true; sync(); };
+  for (const [field, alternative] of [[after,at],[at,after],[every,cron],[cron,every]]) {
+    field.addEventListener("input", () => { if (field.value) alternative.value = ""; sync(); });
+  }
+  for (const el of [prompt, idle, wait]) el.addEventListener("input", sync);
   iconBtn.addEventListener("click", () => openCronDialog(cron.value.trim(), value => {
-    cron.value = value; sync();
+    every.value = ""; cron.value = value; sync();
     if (!cron.isConnected) renderAgents(null, { force: true });
   }));
   const submit = async () => {
+    if (button.disabled) return;
     sync();
+    if (!(sendDraft.repeat ? every : after).reportValidity()) return;
+    if (!sendDraft.repeat && !at.reportValidity()) return;
+    if (sendDraft.repeat && !sendDraft.every && !sendDraft.cron) {
+      statusEl.textContent = agentsNotice = "Enter a repeat interval or a cron expression.";
+      every.focus(); return;
+    }
     const text = sendDraft.text.trim();
     if (!n) { statusEl.textContent = agentsNotice = "Select one or more running agents in the table first."; return; }
     if (!text) { statusEl.textContent = agentsNotice = "Type a prompt first."; prompt.focus(); return; }
@@ -466,12 +504,15 @@ function renderSendBox(statusEl) {
     try {
       if (scheduled()) {
         const res = await postJson("/api/schedules", {
-          prompt: text, targets, cron: sendDraft.cron || null,
-          interval_minutes: sendDraft.cron ? null : Number(sendDraft.every), only_when_idle: sendDraft.idle,
+          prompt: text, targets,
+          ...(sendDraft.repeat ? { cron: sendDraft.cron || null,
+            interval_minutes: sendDraft.every ? Number(sendDraft.every) : null, only_when_idle: sendDraft.idle }
+            : { one_off:true, after_minutes:sendDraft.after ? Number(sendDraft.after) : null,
+                run_at:sendDraft.at || null, wait_for_idle:sendDraft.wait }),
         });
         if (!res.ok) { statusEl.textContent = agentsNotice = `Error: ${res.error}`; return; }
         statusEl.textContent = agentsNotice = `Scheduled for ${targets.length} agent(s); next run ${fmtLocal(res.schedule.next_run_at)}.`;
-        Object.assign(sendDraft, { text: "", every: "", cron: "" });
+        Object.assign(sendDraft, { text:"", every:"", cron:"", after:"", at:"", repeat:false, idle:false, wait:false });
         await refreshAgentsPanel();
         return;
       }
@@ -489,12 +530,8 @@ function renderSendBox(statusEl) {
   return h("div", { class: "send-box" },
     h("div", { class: "send-line" }, prompt, button),
     h("div", { class: "sched-line" },
-      h("span", {}, "Repeat:"),
-      h("label", {}, "every", every, "minutes"),
-      h("span", { class: "meta" }, "or"),
-      h("label", {}, "cron", h("span", { class: "cron-field" }, cron, iconBtn)),
-      h("label", {}, h("span", { class: "switch" }, idle, h("span", {})), "Run only when idle"),
-      h("span", { class: "meta" }, "Leave both empty to send once now. Cron uses this computer's local time.")));
+      h("div", {class:"schedule-mode",role:"group","aria-label":"Schedule type"}, onceBtn, repeatBtn),
+      onceFields, repeatFields, hint));
 }
 function fmtShort(iso) {   // compact: a time for today, else a date
   const d = iso ? new Date(iso) : null;
@@ -672,26 +709,26 @@ function renderSchedulesCard() {
   const msg = h("div", { class: "meta", style: "margin-top:6px" });
   return h("div", { class: "card" },
     h("h3", {}, "Scheduled prompts", h("span", { class: "chip" }, `${list.length}`)),
-    h("p", { class: "meta" }, "Prompts sent on a schedule into running agents. Create one from the prompt box above: select agents, type the prompt, fill in Repeat."),
+    h("p", { class: "meta" }, "Select agents above and choose One-off or Repeat in the prompt box."),
     list.length ? h("div", { class: "table-wrap" }, h("table", {},
       h("tr", {}, ...["Prompt", "Agents", "Cadence", "State", "Next run", "Last run", "Actions"].map(t => h("th", {}, t))),
       list.map(s => {
-        const cadence = s.cron ? `cron ${s.cron}` : `every ${s.interval_minutes}m`;
+        const cadence = s.one_off ? "One-off" : s.cron ? `cron ${s.cron}` : `every ${s.interval_minutes}m`;
         const targets = (s.targets || []).map(t => `${t.machine}:${t.target}`).join(", ");
         return h("tr", {},
           h("td", { class: "wrap" }, s.prompt || s.name),
           h("td", { class: "wrap" }, targets || h("span", { class: "err" }, "launch schedule (unsupported)")),
-          h("td", {}, h("code", {}, cadence), s.only_when_idle ? h("span", { class: "chip" }, "idle only") : null),
-          h("td", {}, statusBadge(s.enabled ? "live" : "stale")),
-          h("td", {}, s.enabled ? fmtLocal(s.next_run_at) : "paused"),
+          h("td", {}, h("code", {}, cadence), s.wait_for_idle ? h("span", {class:"chip"}, "wait until idle") : s.only_when_idle ? h("span", { class: "chip" }, "idle only") : null),
+          h("td", {}, s.finished_at ? "Finished" : s.enabled ? "Active" : "Paused"),
+          h("td", {}, s.finished_at ? "—" : s.enabled ? fmtLocal(s.next_run_at) : "paused"),
           h("td", { class: "wrap" }, s.last_status ? `${s.last_status}${s.last_error ? ": " + s.last_error : ""}` : "never"),
           h("td", {},
-            h("button", { class: "btn-sm", onclick: async () => {
+            !s.finished_at && h("button", { class: "btn-sm", onclick: async () => {
               const res = await postJson("/api/schedules/run", { id: s.id });
               msg.textContent = res.ok ? `Ran: ${res.schedule.last_status}.` : `Error: ${res.error}`;
               await refreshAgentsPanel();
             } }, "Run now"), " ",
-            h("button", { class: "btn-sm", onclick: async () => {
+            !s.finished_at && h("button", { class: "btn-sm", onclick: async () => {
               await postJson("/api/schedules/toggle", { id: s.id, enabled: !s.enabled });
               await refreshAgentsPanel();
             } }, s.enabled ? "Pause" : "Resume"), " ",

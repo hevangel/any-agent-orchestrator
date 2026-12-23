@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import wraps
+from pathlib import Path
 import json
 import os
 import re
@@ -506,6 +508,8 @@ def next_cron_time(cron_expr, after=None, tz=None):
 
 def _compute_next_run(schedule, after=None):
     base = after or _now()
+    if schedule.get("one_off"):
+        return schedule["run_at"]
     if schedule.get("cron"):
         return next_cron_time(schedule["cron"], base).isoformat()
     mins = int(schedule.get("interval_minutes") or 60)
@@ -542,8 +546,33 @@ def _normalize_targets(targets):
     return found
 
 
-def create_schedule(prompt, targets, interval_minutes=None, cron=None, only_when_idle=False, name=None, path=None):
-    """A recurring prompt sent into running herdr agents. It never launches a new agent."""
+def _schedule_update(fn):
+    """Serialize dashboard, TUI and CLI updates including overlapping scheduler ticks."""
+    from inspect import signature
+    params = signature(fn)
+
+    @wraps(fn)
+    def update(*args, **kwargs):
+        from orchestrator import dispatch
+        path = Path(params.bind(*args, **kwargs).arguments.get("path") or SCHEDULES_FILE)
+        try:
+            with dispatch.lock(path.parent / ("." + path.name + ".lockdir")):
+                return fn(*args, **kwargs)
+        except dispatch.DispatchError as exc:
+            raise ValueError("A schedule update is already running. Try again shortly.") from exc
+    return update
+
+
+def schedule_cadence(s):
+    if s.get("one_off"):
+        return "Once" + (" (wait until idle)" if s.get("wait_for_idle") else "")
+    return f"cron {s['cron']}" if s.get("cron") else f"every {s.get('interval_minutes')}m"
+
+
+@_schedule_update
+def create_schedule(prompt, targets, interval_minutes=None, cron=None, only_when_idle=False, name=None, path=None,
+                    *, after_minutes=None, run_at=None, wait_for_idle=False, one_off=False):
+    """Schedule a prompt once at a specified time, or repeatedly by interval or cron."""
     prompt = (prompt or "").strip()
     if not prompt:
         raise ValueError("a prompt is required")
@@ -555,20 +584,43 @@ def create_schedule(prompt, targets, interval_minutes=None, cron=None, only_when
     if not targets:
         raise ValueError("select at least one running agent")
     cron = (cron or "").strip() or None
-    if not cron and not interval_minutes:
-        raise ValueError("specify either every N minutes or a cron expression")
-    if cron:
-        next_cron_time(cron)
-    elif int(interval_minutes) <= 0:
-        raise ValueError("interval_minutes must be > 0")
-
     now = _now()
+    one_off = bool(one_off or after_minutes is not None or run_at or wait_for_idle)
+    if one_off:
+        if cron or interval_minutes is not None or only_when_idle:
+            raise ValueError("Choose either one-off or repeat settings")
+        if run_at and after_minutes is not None:
+            raise ValueError("Choose a delay or a date and time")
+        if run_at:
+            try:
+                local = datetime.fromisoformat(str(run_at).replace("Z", "+00:00"))
+                due = local.astimezone(timezone.utc)
+            except (ValueError, OSError, OverflowError) as exc:
+                raise ValueError("Enter a valid local date and time") from exc
+            if due <= now:
+                raise ValueError("Choose a future date and time")
+        else:
+            if after_minutes is not None and not re.fullmatch(r"[1-9][0-9]*", str(after_minutes)):
+                raise ValueError("Delay must be a positive whole number of minutes")
+            try:
+                due = now + timedelta(minutes=int(after_minutes or 0))
+            except OverflowError as exc:
+                raise ValueError("Delay is too large") from exc
+        targets = [dict(machine=m, target=t) for m, t in dict.fromkeys(
+            (t["machine"], t["target"]) for t in targets)]
+    elif cron:
+        if interval_minutes is not None:
+            raise ValueError("Choose either an interval or a cron expression")
+        next_cron_time(cron)
+    elif not re.fullmatch(r"[1-9][0-9]*", str(interval_minutes)):
+        raise ValueError("Enter a positive whole number of minutes or a cron expression")
+
     who = ", ".join(f"{t['machine']}:{t['target']}" for t in targets[:3]) + (" ..." if len(targets) > 3 else "")
     entry = {
         "id": f"sched-{uuid.uuid4().hex[:8]}",
         "name": (name or "").strip() or f"{prompt[:40]} -> {who}",
         "enabled": True,
-        "interval_minutes": None if cron else int(interval_minutes),
+        "interval_minutes": None if cron or one_off else int(interval_minutes),
         "cron": cron,
         "only_when_idle": bool(only_when_idle),
         "prompt": prompt,
@@ -581,17 +633,25 @@ def create_schedule(prompt, targets, interval_minutes=None, cron=None, only_when
         "last_results": [],
         "run_count": 0,
     }
-    entry["next_run_at"] = _compute_next_run(entry, now)
+    if one_off:
+        entry.update(one_off=True, run_at=due.isoformat(), wait_for_idle=bool(wait_for_idle))
+    try:
+        entry["next_run_at"] = _compute_next_run(entry, now)
+    except OverflowError as exc:
+        raise ValueError("Interval is too large") from exc
     schedules = load_schedules(path)
     schedules.append(entry)
     save_schedules(schedules, path)
     return entry
 
 
+@_schedule_update
 def set_schedule_enabled(schedule_id, enabled, path=None):
     schedules = load_schedules(path)
     for s in schedules:
         if s.get("id") == schedule_id:
+            if s.get("finished_at"):
+                raise ValueError("This one-off schedule has finished")
             s["enabled"] = bool(enabled)
             if enabled:
                 s["next_run_at"] = _compute_next_run(s)
@@ -600,6 +660,7 @@ def set_schedule_enabled(schedule_id, enabled, path=None):
     raise KeyError(f"schedule {schedule_id!r} not found")
 
 
+@_schedule_update
 def delete_schedule(schedule_id, path=None):
     schedules = load_schedules(path)
     kept = [s for s in schedules if s.get("id") != schedule_id]
@@ -625,8 +686,10 @@ def _agent_statuses(machines_needed):
     return statuses
 
 
-def _execute_schedule(s):
-    now = _now()
+def _execute_schedule(s, now=None, checkpoint=None):
+    now = now or _now()
+    if s.get("finished_at"):
+        raise ValueError("This one-off schedule has finished")
     s["last_run_at"] = now.isoformat()
     s["next_run_at"] = _compute_next_run(s, now)
     s["run_count"] = int(s.get("run_count") or 0) + 1
@@ -635,26 +698,40 @@ def _execute_schedule(s):
         s["last_error"] = ("this schedule launches a new agent, which is no longer supported; "
                            "delete it and schedule a prompt into running agents instead")
         return {"ok": False, "error": s["last_error"], "results": [], "schedule": s}
-    idle_only = bool(s.get("only_when_idle"))
+    once = s.get("one_off")
+    idle_only = bool(s.get("only_when_idle") or s.get("wait_for_idle"))
+    # A busy target may be checked again. Never resubmit a finished or uncertain delivery.
+    previous = {(r["machine"], r["target"]): r for r in s.get("last_results", [])
+                if once and not r["skipped"]}
     needed = {t["machine"] for t in s["targets"]
               if t["machine"] != "cloud" or t["target"].startswith("kiro:")}
     statuses = _agent_statuses(needed) if idle_only else {}
     results = []
     for t in s["targets"]:
         row = {"machine": t["machine"], "target": t["target"]}
+        key = (t["machine"], t["target"])
+        if key in previous:
+            results.append(previous[key])
+            continue
         if idle_only:
             status = statuses.get((t["machine"], t["target"]))
             if status is None and t["machine"] == "cloud":
                 from orchestrator import cloud_control
                 status = cloud_control.idle_state(t["target"])
-            if status is None:
+            if status is None and not once:
                 results.append({**row, "ok": False, "skipped": False, "error": "agent is not running"})
                 continue
             if status not in IDLE_STATES:
                 results.append({**row, "ok": True, "skipped": True, "status": status})
                 continue
+        if once and checkpoint:
+            previous[key] = {**row, "ok": False, "skipped": False, "error": "Delivery unconfirmed"}
+            s["last_results"] = list(previous.values())
+            checkpoint()
         res = send_agent_input(t["target"], s.get("prompt") or "", machine=t["machine"])
         results.append({**row, "ok": res["ok"], "skipped": False, "error": res.get("error")})
+        if once:
+            previous[key] = results[-1]
     sent = sum(1 for r in results if r["ok"] and not r["skipped"])
     skipped = sum(1 for r in results if r["skipped"])
     failed = [r for r in results if not r["ok"]]
@@ -666,22 +743,30 @@ def _execute_schedule(s):
         status = "skipped (busy)"
     else:
         status = "sent"
+    if once:
+        if skipped:
+            status = f"Waiting for idle ({skipped} pending)"
+            s["next_run_at"] = (now + timedelta(minutes=1)).isoformat()
+        else:
+            s.update(enabled=False, finished_at=now.isoformat(), next_run_at=None)
     s["last_status"] = status
     s["last_error"] = "; ".join(f"{r['machine']}:{r['target']}: {r.get('error') or 'failed'}" for r in failed) or None
     s["last_results"] = results
     return {"ok": not failed, "error": s["last_error"], "results": results, "schedule": s}
 
 
+@_schedule_update
 def run_schedule_now(schedule_id, path=None):
     schedules = load_schedules(path)
     for s in schedules:
         if s.get("id") == schedule_id:
-            res = _execute_schedule(s)
+            res = _execute_schedule(s, checkpoint=lambda: save_schedules(schedules, path))
             save_schedules(schedules, path)
             return res
     raise KeyError(f"schedule {schedule_id!r} not found")
 
 
+@_schedule_update
 def tick_schedules(now=None, path=None):
     """Run any enabled schedule whose next_run_at <= now."""
     cur = now or _now()
@@ -699,7 +784,7 @@ def tick_schedules(now=None, path=None):
         except ValueError:
             continue
         if due <= cur:
-            ran.append(_execute_schedule(s))
+            ran.append(_execute_schedule(s, now=cur, checkpoint=lambda: save_schedules(schedules, path)))
             changed = True
     if changed:
         save_schedules(schedules, path)
