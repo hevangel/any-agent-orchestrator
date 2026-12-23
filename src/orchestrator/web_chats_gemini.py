@@ -20,6 +20,19 @@ Groups are **notebooks** (NotebookLM notebooks shown in Gemini).
 - Search: "Search chats" opens a search box (input[aria-label='Search chats']); results are links
   /app/<id>#<message> (text: icon name, title, snippet). It matches message text and lags behind new
   chats, so search lists sidebar title matches first.
+
+Questions to the user (studied 2026-12-22), all inside the last model-response:
+- Choice cards: `elicitations` with a heading (.elicitations-message, "What would you like to do
+  next?") and one button.elicitation-item per choice (.elicitation-label). Clicking one sends it.
+  A Task can be "Complete" and still offer these, so they are reported as not blocking.
+- A plain question: the reply's last line ends with "?".
+- A blocked Task (badge "Needs input") does NOT ask inside the reply: remy-elicitation-card
+  (aria-label "Clarifying question card") replaces the composer, with .card-title, one
+  [role=option] per choice (.option-text, class single-select), a textarea
+  .elicitation-custom-input ("Add something else"), Submit and Close. The reply stays empty.
+  Multi-select cards and permission cards have not been seen.
+- spark-waiting-for-user-banner stays empty even while blocked; text in it would be passed through.
+- A Task's state is also the header pill (remy-plan-pill, e.g. "Complete").
 """
 
 CHAT_ID = r"[0-9a-f]{16}"
@@ -44,7 +57,16 @@ RECIPE = {
     "user": "user-query", "reply": "model-response message-content .markdown",
     "strip": ["sources-carousel-inline", "source-inline-chip"],
     "busy": ["button[aria-label='Stop response']", "model-response message-content [aria-busy='true']"],
-    "taskStatus": "remy-goal-status-footer",
+    "taskStatus": "remy-goal-status-footer", "taskPill": "remy-plan-pill",
+    "choicesBox": "elicitations", "choicesHeading": ".elicitations-message",
+    "choice": "button.elicitation-item", "choiceLabel": ".elicitation-label",
+    "waitingBanner": "spark-waiting-for-user-banner",
+    "file": "generated-file", "fileButton": "button[aria-label^='Download']",
+    "card": "remy-elicitation-card", "cardRegion": "[role=region]", "cardTitle": ".card-title",
+    "cardOption": "[role=option]", "cardOptionText": ".option-text", "cardInput": "textarea.elicitation-custom-input",
+    "composer": "rich-textarea [contenteditable='true'][role='textbox']", "send": "button[aria-label='Send message']",
+    # sidebar badge / pill wording that means the task is stopped until the human acts
+    "waitingStatus": "needs|attention|waiting|input|review|confirm|approv",
     # human pace (ms ranges): Google rate-limits bursts of scripted actions with a CAPTCHA
     "pace": {"pause": [700, 1600], "load": [2500, 5000], "key": [45, 140], "hold": [60, 160], "pasteOver": 400},
 }
@@ -120,6 +142,109 @@ SCRIPT = r"""async page => {
       if ((await chats()).length === before) break;
     }
     return chats();
+  };
+  // the open chat's last turn, including any question it puts to the user
+  const readOpenChat = async chatId => {
+    await page.locator(r.user).first().waitFor({ timeout: 20000 }).catch(() => {});
+    await wait(1500);
+    const info = await page.evaluate(r => {
+      const text = e => (e && e.innerText || '').trim();
+      const shown = e => !!e && e.getClientRects().length > 0;
+      const users = [...document.querySelectorAll(r.user)];
+      const replies = [...document.querySelectorAll(r.reply)];
+      const last = replies[replies.length - 1];
+      let reply = '';
+      if (last) { const copy = last.cloneNode(true); [...r.strip, r.choicesBox].forEach(s => copy.querySelectorAll(s).forEach(e => e.remove())); reply = text(copy) || copy.textContent.trim(); }
+      const lastModel = [...document.querySelectorAll('model-response')].pop();
+      const actions = lastModel ? [...lastModel.querySelectorAll('button')].filter(b => shown(b) && !b.closest(r.choicesBox))
+        .map(b => b.getAttribute('aria-label') || text(b)).filter(t => t && !/copy|good response|bad response|share|more options|redo|listen|show thinking|sources/i.test(t)) : [];
+      const lastUser = users[users.length - 1];
+      const prompt = lastUser ? ([...lastUser.querySelectorAll('.query-text-line')].map(text).join('\n') || text(lastUser)) : null;
+      const files = lastUser ? [...lastUser.querySelectorAll('gem-attachment, uploader-file-preview')].map(text).filter(Boolean) : [];
+      const status = [...document.querySelectorAll(r.taskStatus)].pop() || [...document.querySelectorAll(r.taskPill)].pop();
+      let question = null;
+      const answered = !!lastModel && (!lastUser || !!(lastUser.compareDocumentPosition(lastModel) & Node.DOCUMENT_POSITION_FOLLOWING));
+      if (answered) {
+        const box = lastModel.querySelector(r.choicesBox);
+        const choices = box ? [...box.querySelectorAll(r.choice)].map(b => text(b.querySelector(r.choiceLabel)) || text(b)) : [];
+        const banner = lastModel.querySelector(r.waitingBanner);
+        const asked = reply.split('\n').map(s => s.trim()).filter(Boolean).pop() || '';
+        if (banner && text(banner)) question = { kind: 'banner', text: text(banner),
+          choices: [], buttons: [...banner.querySelectorAll('button')].filter(shown).map(b => b.getAttribute('aria-label') || text(b)) };
+        else if (choices.length) question = { kind: 'choices', text: text(box.querySelector(r.choicesHeading)), choices };
+        else if (/[?？]$/.test(asked)) question = { kind: 'text', text: asked, choices: [] };
+      }
+      // a blocked task asks in a card that replaces the composer, not in the reply
+      const card = [...document.querySelectorAll(r.card)].filter(shown).pop();
+      if (card) {
+        const region = card.querySelector(r.cardRegion);
+        const options = [...card.querySelectorAll(r.cardOption)];
+        question = { kind: 'card', text: text(card.querySelector(r.cardTitle)),
+          label: region && region.getAttribute('aria-label') || '',
+          choices: options.map(o => text(o.querySelector(r.cardOptionText)) || text(o)),
+          multi: options.some(o => !o.classList.contains('single-select')), freeText: !!card.querySelector(r.cardInput) };
+      }
+      return { title: document.title.replace(/\s*-\s*Google Gemini$/, ''), turns: users.length,
+               lastPrompt: prompt, attachments: files, reply,
+               taskStatus: status ? text(status) || null : null, actions: [...new Set(actions)].slice(0, 12), question, answered };
+    }, r);
+    let working = false;
+    for (const s of r.busy) if (await page.locator(s).first().isVisible().catch(() => false)) working = true;
+    const row = (await chats()).find(x => x.id === chatId);
+    const state = [info.taskStatus, row && row.status].filter(Boolean).join(' ');
+    const blocked = new RegExp(r.waitingStatus, 'i').test(state) || !!(info.question && ['banner', 'card'].includes(info.question.kind));
+    // while a turn runs, the pill and the question on screen still belong to the previous one
+    const asking = info.question && info.question.kind === 'card';  // a card waits even if a spinner still turns
+    if (working && !asking) { info.question = null; info.taskStatus = null; }
+    else if (info.question) info.question.blocking = blocked;
+    return { id: chatId, url: chatUrl(chatId), ...info, working, needsAttention: (!working || asking) && blocked,
+             ...(row && row.status ? { status: row.status } : {}) };
+  };
+  // a generated file downloads from a popup that closes itself, so the page and new tabs are both watched
+  const clickForDownload = async button => {
+    let got;
+    const event = new Promise(resolve => { got = resolve; });
+    const watched = [page];
+    const onPage = p => { watched.push(p); p.on('download', got); };
+    page.on('download', got);
+    page.context().on('page', onPage);
+    try {
+      await click(button);
+      const late = page.waitForTimeout(60000).then(() => { throw new Error('no download started within 60 s'); });
+      late.catch(() => {});
+      return await Promise.race([event, late]);
+    } finally {
+      page.context().off('page', onPage);
+      watched.forEach(p => p.off('download', got));
+    }
+  };
+  // files and links in the chat's replies, newest first; older turns load as the page scrolls up
+  const replyFiles = async () => {
+    await page.locator(r.user).first().waitFor({ timeout: 20000 }).catch(() => {});
+    await wait(1500);
+    for (let i = 0, before = -1; i < 6; i++) {
+      const turns = await page.locator(r.user).count();
+      if (turns === before || !turns) break;
+      before = turns;
+      await page.locator(r.user).first().evaluate(e => e.scrollIntoView({ block: 'start' }));
+      await wait(rand(r.pace.load));
+    }
+    return page.evaluate(r => {
+      const all = [...document.querySelectorAll('model-response')];
+      const files = [], links = [], seen = new Set();
+      [...document.querySelectorAll('model-response ' + r.file)].forEach((f, at) => {
+        const b = f.querySelector(r.fileButton);
+        if (b) files.push({ at, name: b.getAttribute('aria-label').replace(/^Download\s+/i, '').trim(),
+                            reply: all.indexOf(f.closest('model-response')) + 1 });
+      });
+      for (const m of [...all].reverse()) for (const a of m.querySelectorAll('a[href]')) {
+        const url = a.href;
+        if (!/^https?:/i.test(url) || seen.has(url)) continue;
+        seen.add(url);
+        links.push({ text: (a.innerText || a.getAttribute('aria-label') || '').trim().slice(0, 100), url });
+      }
+      return { files: files.reverse().map((f, i) => ({ n: i + 1, ...f })), links };
+    }, r);
   };
   const sidebarNotebooks = () => page.$$eval('a[href^="/notebook/"]', as => as.filter(a => a.getClientRects().length)
     .map(a => ({ name: a.innerText.trim(), id: a.getAttribute('href').split('/').pop(), sources: null })));
@@ -273,30 +398,118 @@ SCRIPT = r"""async page => {
           chatId = c.id;
           await goto('/app/' + chatId);
         }
-        await page.locator(r.user).first().waitFor({ timeout: 20000 }).catch(() => {});
-        await wait(1500);
-        const info = await page.evaluate(r => {
-          const text = e => (e && e.innerText || '').trim();
-          const users = [...document.querySelectorAll(r.user)];
-          const replies = [...document.querySelectorAll(r.reply)];
-          const last = replies[replies.length - 1];
-          let reply = '';
-          if (last) { const copy = last.cloneNode(true); r.strip.forEach(s => copy.querySelectorAll(s).forEach(e => e.remove())); reply = text(copy) || copy.textContent.trim(); }
-          const status = document.querySelectorAll(r.taskStatus);
-          const lastModel = [...document.querySelectorAll('model-response')].pop();
-          const actions = lastModel ? [...lastModel.querySelectorAll('button')].filter(b => b.getClientRects().length)
-            .map(b => b.getAttribute('aria-label') || text(b)).filter(t => t && !/copy|good response|bad response|share|more options|redo|listen|show thinking|sources/i.test(t)) : [];
-          const lastUser = users[users.length - 1];
-          const prompt = lastUser ? ([...lastUser.querySelectorAll('.query-text-line')].map(text).join('\n') || text(lastUser)) : null;
-          const files = lastUser ? [...lastUser.querySelectorAll('gem-attachment, uploader-file-preview')].map(text).filter(Boolean) : [];
-          return { title: document.title.replace(/\s*-\s*Google Gemini$/, ''), turns: users.length,
-                   lastPrompt: prompt, attachments: files, reply,
-                   taskStatus: status.length ? text(status[status.length - 1]) : null, actions: [...new Set(actions)].slice(0, 12) };
-        }, r);
-        let working = false;
-        for (const s of r.busy) if (await page.locator(s).first().isVisible().catch(() => false)) working = true;
-        const row = (await chats()).find(x => x.id === chatId);
-        return done({ ok: true, id: chatId, url: chatUrl(chatId), ...info, working, ...(row && row.status ? { status: row.status } : {}) });
+        return done({ ok: true, ...await readOpenChat(chatId) });
+      }
+      case 'attention': {  // open questions: one chat, or every chat whose badge says it is waiting
+        if (cfg.chat) {
+          const c = await chatArg();
+          await goto('/app/' + c.id);
+          const read = await readOpenChat(c.id);
+          return done({ ok: true, checked: 1, working: read.working, chats: read.question || read.needsAttention ? [read] : [] });
+        }
+        const waiting = (await chats()).filter(x => x.status && new RegExp(r.waitingStatus, 'i').test(x.status));
+        const found = [];
+        for (const c of waiting.slice(0, 5)) {  // a page load each: keep well under Google's rate limit
+          await goto('/app/' + c.id);
+          found.push(await readOpenChat(c.id));
+        }
+        return done({ ok: true, checked: found.length, skipped: waiting.length - found.length, chats: found });
+      }
+      case 'poll': {  // the open chat as it stands, loading the page only when it is another one (rate limit)
+        const c = await chatArg();
+        if (cfg.reload || !page.url().includes('/app/' + c.id)) await goto('/app/' + c.id);
+        return done({ ok: true, ...await readOpenChat(c.id) });
+      }
+      case 'files':
+      case 'download': {  // only the reply's own file buttons are clicked; links are listed, never opened
+        const c = await chatArg();
+        if (!page.url().includes('/app/' + c.id)) await goto('/app/' + c.id);
+        const found = await replyFiles();
+        const at = { id: c.id, url: chatUrl(c.id), links: found.links };
+        const listing = found.files.map(({ n, name, reply }) => ({ n, name, reply }));
+        if (cfg.op === 'files') return done({ ok: true, ...at, files: listing });
+        const wanted = cfg.all ? found.files : [];
+        for (const spec of cfg.all ? [] : cfg.items) {
+          const q = String(spec).trim().toLowerCase();
+          // a name picks its newest match
+          const hit = /^\d+$/.test(q) ? found.files[+q - 1] : found.files.find(f => f.name.toLowerCase().includes(q));
+          if (!hit) return fail('no file matching "' + spec + '" in this chat', { ...at, files: listing });
+          if (!wanted.includes(hit)) wanted.push(hit);
+        }
+        if (!wanted.length) return fail('this chat has no files to download', { ...at, files: listing });
+        const used = new Set(cfg.existing), saved = [];
+        const unique = suggested => {
+          const clean = String(suggested || 'gemini-file').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/^\.+/, '_');
+          const dot = clean.lastIndexOf('.'), stem = dot > 0 ? clean.slice(0, dot) : clean, ext = dot > 0 ? clean.slice(dot) : '';
+          let name = clean;
+          for (let n = 2; used.has(name.toLowerCase()); n++) name = stem + '-' + n + ext;
+          used.add(name.toLowerCase());
+          return name;
+        };
+        for (const f of wanted) {
+          const button = page.locator('model-response ' + r.file).nth(f.at).locator(r.fileButton).first();
+          try {
+            const download = await clickForDownload(button);
+            const path = cfg.directory + '/' + unique(download.suggestedFilename());
+            await download.saveAs(path);
+            saved.push({ n: f.n, name: f.name, path });
+          } catch (e) {
+            return fail('"' + f.name + '" did not download: ' + String(e.message || e).split('\n')[0], { ...at, saved });
+          }
+        }
+        return done({ ok: true, ...at, saved });
+      }
+      case 'answer': {  // one click or one message; never retried, so nothing is sent twice
+        if (!cfg.choice === !cfg.text) return fail('give exactly one of --choice or --text');
+        const c = await chatArg();
+        await goto('/app/' + c.id);
+        const before = await readOpenChat(c.id);
+        if (before.question && before.question.kind === 'card') {
+          const q = before.question, card = page.locator(r.card).last();
+          const title = async () => await card.isVisible().catch(() => false)
+            ? (await card.locator(r.cardTitle).innerText().catch(() => '')).trim() : null;
+          const moved = async () => (await title()) !== q.text;  // closed, or on its next question
+          const submit = card.getByRole('button', { name: 'Submit', exact: true });
+          let sent;
+          if (cfg.choice) {
+            const want = String(cfg.choice).trim().toLowerCase();
+            const index = /^\d+$/.test(want) ? +want - 1 : q.choices.findIndex(x => x.toLowerCase() === want);
+            if (!q.choices[index]) return fail('no such choice', { id: c.id, choices: q.choices });
+            sent = q.choices[index];
+            await click(card.locator(r.cardOption).nth(index));
+            if (!await until(moved, 4)) await click(submit);  // a row may only select
+          } else {
+            sent = cfg.text;
+            await typeInto(card.locator(r.cardInput), cfg.text);
+            await click(submit);
+          }
+          if (!await until(moved)) return fail('the question card did not close; check the chat before answering again', { id: c.id });
+          return done({ ok: true, id: c.id, url: chatUrl(c.id), sent });
+        }
+        if (before.working) return fail('the chat is still working; wait for the turn to finish', { id: c.id });
+        const users = () => page.locator(r.user).count();
+        const turns = await users();
+        const send = page.locator(r.send).filter({ visible: true }).first();
+        if (cfg.choice) {
+          const offered = before.question && before.question.choices || [];
+          const want = String(cfg.choice).trim().toLowerCase();
+          const index = /^\d+$/.test(want) ? +want - 1 : offered.findIndex(x => x.toLowerCase() === want);
+          if (!offered[index]) return fail(offered.length ? 'no such choice' : 'the last reply offers no choices',
+                                           { id: c.id, choices: offered });
+          await click(page.locator('model-response').last().locator(r.choice).nth(index));
+          if (!await until(async () => await users() > turns)) {  // a card may only fill the composer
+            const filled = (await page.locator(r.composer).first().innerText().catch(() => '')).trim();
+            if (filled && await send.count()) await click(send);
+          }
+        } else {
+          await typeInto(page.locator(r.composer).first(), cfg.text);
+          await click(send);
+        }
+        const sent = await until(async () => await users() > turns);
+        if (!sent) return fail('no new message appeared; check the chat before answering again', { id: c.id });
+        const after = await page.locator(r.user).last().evaluate(u =>
+          [...u.querySelectorAll('.query-text-line')].map(e => e.innerText.trim()).join(' ') || u.innerText);
+        return done({ ok: true, id: c.id, url: chatUrl(c.id), sent: after.replace(/^\s*You said\s*/i, '').trim() });
       }
       case 'pin': case 'unpin': {
         const c = await chatArg();

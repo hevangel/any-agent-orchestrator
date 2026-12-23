@@ -326,3 +326,15 @@ def test_tab_wrapper_isolates_two_agents_and_skips_focus_on_poll(tmp_path):
     assert out["p"]["result"]["tab"] == 2
     assert out["focusBefore"] == out["focusAfter"]  # poll did NOT steal focus
     assert out["count"] == 3
+
+
+def test_web_ask_returns_as_soon_as_a_task_asks_in_a_card(monkeypatch):
+    card = {"kind": "card", "blocking": True, "text": "Which?", "choices": ["A"]}
+    replies = [{"loggedIn": True, "ok": True, "sent": True, "url": "u", "repliesBefore": 0},
+               {"loggedIn": True, "ok": True, "done": True, "url": "u", "needsAttention": True, "reply": "", "question": card}]
+    scripts = []
+    monkeypatch.setattr(web, "run_script", lambda target, script, *a, **kw: scripts.append(script) or replies.pop(0))
+    monkeypatch.setattr(web.time, "sleep", lambda s: None)
+    out = web._run_page("gemini", "hello", timeout_s=30)
+    assert out["question"] == card and out["needsAttention"] and "done" not in out
+    assert '"card": "remy-elicitation-card"' in scripts[1]

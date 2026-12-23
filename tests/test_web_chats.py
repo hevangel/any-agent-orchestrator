@@ -151,3 +151,107 @@ def test_gemini_read_accepts_notebook(monkeypatch):
         "op": "read",
         "kw": {"chat": "Branch • Art Style Generation Status", "group": "Art Style"},
     }
+
+
+def test_gemini_attention_and_answer_arguments(monkeypatch, capsys):
+    seen = []
+    question = {"text": "What would you like to do next?", "choices": ["Build it", "Stop"], "blocking": False}
+
+    def session(target, op, **kw):
+        seen.append((op, kw))
+        if op == "attention":
+            return {"ok": True, "checked": 1, "working": False,
+                    "chats": [{"title": "T", "url": "u", "taskStatus": "Complete", "question": question}]}
+        return {"ok": False, "reason": "no such choice", "choices": question["choices"]}
+
+    monkeypatch.setattr(web_chats, "session", session)
+    assert cli.main(["chats", "gemini", "attention", "T"]) == 0
+    out = capsys.readouterr().out
+    assert "question (optional): What would you like to do next?" in out and "2. Stop" in out
+    assert cli.main(["chats", "gemini", "answer", "T", "--choice", "3"]) == 1
+    assert "choices: Build it, Stop" in capsys.readouterr().out
+    assert seen == [("attention", {"chat": "T"}), ("answer", {"chat": "T", "choice": "3", "text": None})]
+
+
+def test_attention_and_answer_are_gemini_only(monkeypatch, capsys):
+    monkeypatch.setattr(web_chats, "session", lambda *a, **kw: pytest.fail("must not open a browser"))
+    assert cli.main(["chats", "claude", "attention"]) == 1
+    assert cli.main(["chats", "chatgpt", "answer", "x", "--text", "y"]) == 1
+    assert "aao codex attention" in capsys.readouterr().err
+
+
+def _auto(monkeypatch, states, times):
+    """Run auto_answer against scripted page states; returns (result, choices sent)."""
+    sent, pages = [], iter(states)
+    monkeypatch.setattr(web_chats.web, "open_target", lambda *a, **kw: (True, "", ""))
+    monkeypatch.setattr(web_chats.web, "release", lambda *a, **kw: None)
+    monkeypatch.setattr(web_chats.time, "sleep", lambda s: None)
+
+    def run(target, op, **kw):
+        if op == "answer":
+            sent.append(kw["choice"])
+            return {"ok": True}
+        return {"ok": True, "id": "i", "url": "u", "answered": True, "working": False, **next(pages)}
+
+    monkeypatch.setattr(web_chats, "run", run)
+    return web_chats.auto_answer("T", times, report=lambda line: None), sent
+
+
+CARD = {"kind": "card", "label": "Clarifying question card", "multi": False, "choices": ["Apple", "Banana"]}
+CHOICES = {"kind": "choices", "choices": ["Build it", "Stop"]}
+
+
+def test_auto_waits_then_picks_the_first_choice_each_time(monkeypatch):
+    states = [{"working": True, "question": None}, {"question": CHOICES},
+              {"needsAttention": True, "question": None},  # badge lags behind the last answer
+              {"needsAttention": True, "question": CARD}]
+    result, sent = _auto(monkeypatch, states, 2)
+    assert result["ok"] and result["clicked"] == ["Build it", "Apple"] and sent == ["1", "1"]
+    assert result["question"] is None
+
+
+@pytest.mark.parametrize("state", [
+    {"needsAttention": True, "question": {**CARD, "label": "Permission card"}},
+    {"needsAttention": True, "question": {**CARD, "multi": True}},
+    {"needsAttention": True, "question": {"kind": "banner", "text": "Confirm purchase", "choices": []}},
+    {"question": {"kind": "text", "text": "Which one?", "choices": []}},
+])
+def test_auto_never_clicks_what_needs_a_human(monkeypatch, state):
+    result, sent = _auto(monkeypatch, [state], 3)
+    assert not result["ok"] and sent == [] and result["clicked"] == []
+
+
+def test_auto_stops_when_a_turn_offers_nothing(monkeypatch):
+    result, sent = _auto(monkeypatch, [{"question": None}] * 3, 1)
+    assert not result["ok"] and sent == [] and "without offering choices" in result["reason"]
+
+
+def test_gemini_download_lists_without_a_selection(monkeypatch, capsys):
+    seen = []
+    listing = {"ok": True, "files": [{"n": 1, "name": "bundle", "reply": 3}],
+               "links": [{"text": "Docs", "url": "https://example.com/"}]}
+    monkeypatch.setattr(web_chats, "session", lambda target, op, **kw: seen.append((op, kw)) or listing)
+    assert cli.main(["chats", "gemini", "download", "T"]) == 0
+    assert seen == [("files", {"chat": "T"})]
+    out = capsys.readouterr().out
+    assert "1. bundle" in out and "https://example.com/" in out
+
+
+def test_gemini_download_saves_into_the_directory(monkeypatch, capsys, tmp_path):
+    (tmp_path / "Bundle.zip").write_bytes(b"old")
+    seen = {}
+
+    def session(target, op, **kw):
+        seen.update(op=op, **kw)
+        return {"ok": True, "saved": [{"n": 1, "name": "bundle", "path": "x/bundle-2.zip"}]}
+
+    monkeypatch.setattr(web_chats, "session", session)
+    assert cli.main(["chats", "gemini", "download", "T", "--item", "bundle", "-o", str(tmp_path)]) == 0
+    assert seen["op"] == "download" and seen["items"] == ["bundle"] and seen["all"] is False
+    assert seen["existing"] == ["bundle.zip"] and seen["directory"] == tmp_path.resolve().as_posix()
+    assert "saved: x/bundle-2.zip" in capsys.readouterr().out
+
+
+def test_download_is_only_for_gemini(capsys):
+    assert cli.main(["chats", "grok", "download", "T"]) == 1
+    assert "only for gemini" in capsys.readouterr().err

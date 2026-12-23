@@ -143,6 +143,8 @@ TARGETS = {
                "busy": ["button[aria-label='Stop response']", "model-response message-content [aria-busy='true']"],
                "strip": ["sources-carousel-inline", "source-inline-chip"],  # file/source references
                "status": "remy-goal-status-footer",
+               # a blocked Task asks in a card that replaces the composer; the reply stays empty
+               "card": "remy-elicitation-card",
                "segment": {"item": "gem-segmented-button", "selectedClass": "gem-segmented-button-selected"},
                "modes": ["chat", "task"],
                # human pace (ms ranges): Google answers bursts of scripted actions with a CAPTCHA
@@ -416,6 +418,13 @@ PAGE_POLL_SCRIPT = r"""async page => {
     const reply = await page.locator('body').innerText();
     const matched = cfg.expect ? new RegExp(cfg.expect).test(reply) : true;
     return JSON.stringify({ loggedIn: true, done: matched, ok: matched, url: page.url(), reply, mode: 'body' });
+  }
+  // a blocked Task asks in a card that replaces the composer; the reply stays empty
+  if (cfg.card && await anyVisible([cfg.card])) {
+    const card = page.locator(cfg.card).last();
+    const all = async s => (await card.locator(s).allInnerTexts()).map(x => x.trim());
+    return JSON.stringify({ loggedIn: true, ok: true, done: true, url: page.url(), needsAttention: true,
+                            reply: '', question: { kind: 'card', blocking: true, text: (await all('.card-title'))[0] || '', choices: await all('.option-text') } });
   }
   if (await count(cfg.assistant) <= cfg.repliesBefore)
     return JSON.stringify({ loggedIn: true, done: false, stage: 'waiting for reply', url: page.url() });
@@ -944,7 +953,7 @@ def _run_page(target, prompt=None, expect=None, timeout_s=120, settle_ms=4000, p
     started_at = time.time()
     deadline = started_at + timeout_s
     poll_cfg = {"assistant": cfg.get("assistant"), "busy": cfg.get("busy"), "strip": cfg.get("strip"),
-                "status": cfg.get("status"), "expect": expect, "repliesBefore": first.get("repliesBefore", 0)}
+                "status": cfg.get("status"), "card": cfg.get("card"), "expect": expect, "repliesBefore": first.get("repliesBefore", 0)}
     poll_script = PAGE_POLL_SCRIPT.replace("__CFG__", json.dumps(poll_cfg))
     previous = None
     reply = ""
@@ -963,6 +972,8 @@ def _run_page(target, prompt=None, expect=None, timeout_s=120, settle_ms=4000, p
             if polled.get("done"):
                 return {"loggedIn": True, "ok": True, "url": last_url, "mode": "body"}
             continue
+        if polled.get("needsAttention"):
+            return {**{k: v for k, v in polled.items() if k != "done"}, "seconds": time.time() - started_at}
         stage = polled.get("stage", stage)
         if polled.get("busy") or stage == "waiting for reply":
             previous = None
