@@ -36,7 +36,7 @@ def test_herdr_agent_summary():
 
 
 def test_cloud_normalizers():
-    assert set(machines.CLOUD_PROVIDERS) == {"codex", "claude", "kiro"}
+    assert set(machines.CLOUD_PROVIDERS) == {"codex", "claude", "kiro", "antigravity"}
     codex = machines.normalize_codex({"tasks": [{"id": "c1", "title": "T", "status": {"state": "ready"}}]})
     assert codex[0]["state"] == "ready"
     # kiro-cli chat --list-sessions --format json: local sessions per cwd, cloud ones account-wide
@@ -142,3 +142,18 @@ def test_claude_status_before_environment():
 
     for status in ("Something went wrong", "Unread response"):
         assert web_code.where({"detail": status + " · Cloud · Merged"})["runs_on"] == "cloud"
+
+def test_antigravity_cloud_only_and_failed_read_retains_cache(monkeypatch, tmp_path):
+    from orchestrator import state, web_antigravity
+
+    monkeypatch.setattr(state, "STATE_DIR", tmp_path)
+    key = "12345678-1234-1234-1234-123456789abc"
+    row = {"id": key, "title": "Cloud"}
+    monkeypatch.setattr(web_antigravity, "sessions", lambda: {
+        "ok": True, "rows": [row, row, {"id": "rc~machine~" + key}]})
+    assert machines.refresh_antigravity_cloud()["ok"]
+    monkeypatch.setattr(web_antigravity, "sessions", lambda: {"ok": False, "error": "offline"})
+    assert not machines.refresh_antigravity_cloud()["ok"]
+    tasks, error = machines.cloud_antigravity()
+    assert not error and [t["id"] for t in tasks] == [key]
+    assert tasks[0]["url"] == "https://antigravity.google.com/remote/c/" + key

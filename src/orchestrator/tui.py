@@ -296,7 +296,7 @@ def render_cloud_table(cloud):
             tbl.add_row(str(p["label"]), "Web read " + str(p["web_read_at"]), "", "", "")
         if not tasks:
             tbl.add_row(str(p.get("label")), escape(str(p.get("error") or "no sessions")), "", "", "")
-        for t in tasks[:6]:
+        for t in tasks:
             tbl.add_row(str(p.get("label")), escape(str(t.get("title") or t.get("id") or "")), str(t.get("state") or ""),
                         str(t.get("repo") or ""), str(t.get("updated_at") or "")[:16].replace("T", " "))
     if not providers:
@@ -668,7 +668,7 @@ class CloudOpenModal(_ModalBase):
     def compose(self) -> ComposeResult:
         choices = []
         for provider in self.cloud.get("providers") or []:
-            for task in (provider.get("tasks") or [])[:8]:
+            for task in provider.get("tasks") or []:
                 label = f"{provider.get('provider')}: {task.get('title') or task.get('id')}"
                 value = "\0".join([
                     str(provider.get("provider") or ""),
@@ -698,6 +698,13 @@ class CloudOpenModal(_ModalBase):
             return
         provider, session_id, title, url = (raw.split("\0", 3) + ["", "", "", ""])[:4]
         try:
+            if provider == "antigravity":
+                import webbrowser
+                from orchestrator.web_antigravity import _conversation_url
+
+                opened = webbrowser.open(_conversation_url("c/" + session_id))
+                self.query_one("#o-msg", Static).update("Opened in browser" if opened else "Browser unavailable")
+                return
             res = fleet.open_cloud_session(provider, session_id, title=title or None, url=url or None)
             if res.get("reused"):
                 self.query_one("#o-msg", Static).update(
@@ -838,7 +845,8 @@ class DashboardTUI(App):
         from orchestrator import machines
 
         notes = []
-        for label, refresh in (("Codex", machines.refresh_codex_cloud), ("Claude Code", machines.refresh_claude_cloud)):
+        for label, refresh in (("Codex", machines.refresh_codex_cloud), ("Claude Code", machines.refresh_claude_cloud),
+                               ("Antigravity", machines.refresh_antigravity_cloud)):
             try:
                 res = refresh()
             except Exception as exc:  # a browser failure must not kill the TUI

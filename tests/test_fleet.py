@@ -224,13 +224,13 @@ def test_server_collector_and_schedule_intervals():
     assert server.SCHEDULE_TICK_SECONDS == 60.0
 
 
-def test_cloud_providers_are_codex_claude_kiro(monkeypatch):
+def test_cloud_providers(monkeypatch):
     monkeypatch.setitem(machines.CLOUD_PROVIDERS, "codex", ("Codex cloud", lambda: ([], None), "codex"))
     monkeypatch.setitem(machines.CLOUD_PROVIDERS, "claude", ("Claude Code cloud", lambda: ([], "not read yet"), "claude"))
     monkeypatch.setitem(machines.CLOUD_PROVIDERS, "kiro", ("Kiro cloud sessions", lambda: (
         [machines._task("kiro", "k1", "T", "idle")], None), "kiro"))
     rows = machines.collect_cloud()
-    assert [m["provider"] for m in rows] == ["codex", "claude", "kiro"]
+    assert [m["provider"] for m in rows] == ["codex", "claude", "kiro", "antigravity"]
     assert rows[1]["status"] == "unavailable" and rows[2]["counts"] == {"idle": 1}
 
 

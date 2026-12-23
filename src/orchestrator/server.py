@@ -199,11 +199,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(fleet.open_cloud_session(
                     body.get("provider") or "", body.get("id") or "",
                     title=body.get("title") or None, url=body.get("url") or None))
-            if url.path in ("/api/cloud/refresh", "/api/cloud/claude-refresh", "/api/cloud/codex-refresh"):
+            if url.path in ("/api/cloud/refresh", "/api/cloud/antigravity-refresh", "/api/cloud/claude-refresh", "/api/cloud/codex-refresh"):
                 from orchestrator import machines
 
                 if url.path == "/api/cloud/refresh":
                     res = machines.refresh_cloud_web()
+                elif "antigravity" in url.path:
+                    res = machines.refresh_antigravity_cloud()
                 elif "claude" in url.path:
                     res = machines.refresh_claude_cloud()
                 else:

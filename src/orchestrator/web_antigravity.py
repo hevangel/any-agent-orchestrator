@@ -90,6 +90,25 @@ def _conversation_url(chat):
     return f"{base}/{prefix}{chat_id.lower()}"
 
 
+def sessions(settings=None):
+    """Read visible Remote Agents conversations without opening or submitting a chat."""
+    ok, _, error = web.open_target(TARGET, settings=settings)
+    if not ok:
+        return {"ok": False, "error": error}
+    try:
+        return web.run_script(TARGET, r"""async page => {
+          await page.goto("https://antigravity.google.com/remote", {waitUntil: "domcontentloaded"});
+          const rows = page.getByTestId("conversation-row-sidebar");
+          await rows.first().waitFor({timeout: 15000}).catch(() => {});
+          if (!await rows.count()) return {ok:false, error:"No Antigravity conversation rows visible"};
+          return {ok:true, rows:await rows.evaluateAll(items => items.map(row => ({
+            id: row.dataset.cascadeId, title: row.querySelector("a")?.getAttribute("aria-label")
+          })))};
+        }""", timeout_s=60)
+    finally:
+        web.release(TARGET, settings=settings)
+
+
 def ask(prompt, *, expect=None, timeout_s=120, settings=None, screenshot_path=None, chat=None):
     if not prompt.strip():
         raise ValueError("Antigravity Web requires a non-empty --prompt")

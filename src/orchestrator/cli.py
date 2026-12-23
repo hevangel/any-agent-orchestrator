@@ -50,7 +50,7 @@ def cmd_collect(args):
             elif name == "cloud":
                 for p in data["providers"]:
                     print(f"  {p['label']:22} {p['status']:12} {len(p['tasks'])} session(s)  {p.get('web_read_at') or ''}  {p.get('error') or ''}")
-                    for t in p["tasks"][:5]:
+                    for t in p["tasks"]:
                         print(f"      {t['state']:12} {(t['title'] or t['id'] or '')[:60]}")
             elif name == "quotas":
                 for a in data["accounts"]:
@@ -150,6 +150,14 @@ def cmd_agents(args):
         return 0
     if args.op == "open-cloud":
         try:
+            if args.provider == "antigravity":
+                import webbrowser
+                from orchestrator.web_antigravity import _conversation_url
+
+                url = _conversation_url("c/" + (args.id or ""))
+                opened = webbrowser.open(url)
+                print(json.dumps({"ok": opened, "url": url}) if args.json else url)
+                return 0 if opened else 1
             res = fleet.open_cloud_session(args.provider, args.id or "", title=args.title, url=args.url)
         except (ValueError, RuntimeError) as exc:
             if args.json:
@@ -1935,7 +1943,7 @@ def main(argv=None):
     o.add_argument("--name", help="custom herdr agent/workspace label")
     o = ops.add_parser("open-cloud", help="open a Codex, Claude Code, or Kiro cloud session in herdr workspace aao-cloud-agents",
                        parents=[json_flag])
-    o.add_argument("provider", choices=["codex", "claude", "kiro"])
+    o.add_argument("provider", choices=["codex", "claude", "kiro", "antigravity"])
     o.add_argument("id", nargs="?", default="", help="session id (Codex opens its cloud task browser)")
     o.add_argument("--title", help="tab label")
     o.add_argument("--url", help="session URL (Claude Code attach)")

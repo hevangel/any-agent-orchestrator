@@ -278,10 +278,42 @@ def refresh_codex_cloud(listing=None):
     return {"ok": True, "tasks": tasks}
 
 
+ANTIGRAVITY_CLOUD_FILE = "antigravity_cloud.json"
+
+
+def refresh_antigravity_cloud():
+    from datetime import datetime, timezone
+
+    from orchestrator import web_antigravity
+    from orchestrator.state import STATE_DIR, write_json
+
+    listing = web_antigravity.sessions()
+    if not listing.get("ok"):
+        return {"ok": False, "error": listing.get("error") or listing.get("reason") or "Sidebar unavailable"}
+    tasks = {}
+    for row in listing["rows"]:
+        key = row.get("id") or ""
+        # Remote Control machine IDs begin with rc~. Only UUIDs identify hosted conversations.
+        if web_antigravity.CONVERSATION.fullmatch(key):
+            url = web_antigravity._conversation_url("c/" + key)
+            tasks[key] = _task("antigravity", key, row.get("title"), "unknown", url)
+    data = {"read_at": datetime.now(timezone.utc).isoformat(), "tasks": list(tasks.values())}
+    write_json(STATE_DIR / ANTIGRAVITY_CLOUD_FILE, data)
+    return {"ok": True, **data}
+
+
+def cloud_antigravity():
+    from orchestrator.state import STATE_DIR, read_json
+
+    cache = read_json(STATE_DIR / ANTIGRAVITY_CLOUD_FILE)
+    return (cache["tasks"], None) if cache else ([], "Read Antigravity to load cloud conversations")
+
+
 def refresh_cloud_web():
-    """Read both saved browser profiles independently, keeping previous data on failure."""
+    """Read saved browser profiles independently, keeping previous data on failure."""
     errors = []
-    for label, read in (("Codex", refresh_codex_cloud), ("Claude", refresh_claude_cloud)):
+    for label, read in (("Codex", refresh_codex_cloud), ("Claude", refresh_claude_cloud),
+                        ("Antigravity", refresh_antigravity_cloud)):
         try:
             result = read()
             if not result.get("ok"):
@@ -301,6 +333,8 @@ CLOUD_PROVIDERS = {
     "kiro": ("Kiro cloud sessions", cloud_kiro,
              "new: kiro-cli chat --v3 --no-interactive --cloud --repo owner/repo '<task>' · "
              "follow up: kiro-cli chat --v3 --no-interactive --resume-id <id> '<msg>' · open: kiro-cli --resume-id <id>"),
+    "antigravity": ("Antigravity cloud", cloud_antigravity,
+                    "aao web ask antigravity --chat <uuid> --prompt <text>"),
 }
 
 
@@ -309,7 +343,7 @@ def collect_cloud(enabled=None):
 
     from orchestrator.state import STATE_DIR, read_json
 
-    web_files = {"claude": CLAUDE_CLOUD_FILE, "codex": CODEX_CLOUD_FILE}
+    web_files = {"antigravity": ANTIGRAVITY_CLOUD_FILE, "claude": CLAUDE_CLOUD_FILE, "codex": CODEX_CLOUD_FILE}
     chosen = [(p, v) for p, v in CLOUD_PROVIDERS.items() if enabled is None or p in enabled]
     with ThreadPoolExecutor(max_workers=max(1, len(chosen))) as pool:
         answers = list(pool.map(lambda item: item[1][1](), chosen))

@@ -721,7 +721,7 @@ async function refreshCloud(provider = "") {
 function renderCloudCard() {
   const data = cloudBundle;
   const msg = h("div", { class: "meta", role: "status" }, cloudNote);
-  const refresh = h("button", { class: "btn-sm", disabled: cloudBusy, title: "Read Codex and Claude in Chrome and query cloud CLIs", onclick: () => refreshCloud() }, cloudBusy ? "Refreshing…" : "Refresh");
+  const refresh = h("button", { class: "btn-sm", disabled: cloudBusy, title: "Read Codex, Claude and Antigravity in Chrome and query cloud CLIs", onclick: () => refreshCloud() }, cloudBusy ? "Refreshing…" : "Refresh");
   const head = h("div", { class: "links", style: "justify-content:space-between;align-items:center" },
     h("h3", { style: "margin:0" }, "Cloud agents"), refresh);
   if (!data || data.missing)
@@ -731,7 +731,7 @@ function renderCloudCard() {
     const counts = Object.entries(p.counts || {}).map(([k, v]) => `${v} ${k}`).join(", ") || "no sessions";
     const tasks = p.tasks || [];
     const hasRepo = tasks.some(t => t.repo), hasTime = tasks.some(t => t.updated_at);
-    const site = { claude: "claude.ai", codex: "chatgpt.com" }[p.provider];
+    const site = { antigravity: "Antigravity", claude: "claude.ai", codex: "chatgpt.com" }[p.provider];
     const readWeb = site ? h("button", { class: "btn-sm", disabled: cloudBusy,
       onclick: () => refreshCloud(p.provider) }, "Read " + site) : null;
     return h("div", { class: "cloud-provider" },
@@ -745,7 +745,7 @@ function renderCloudCard() {
           h("td", { class: "wrap" }, t.url ? h("a", { href: t.url, target: "_blank", rel: "noopener" }, t.title || t.id) : (t.title || t.id)),
           h("td", {}, t.state), hasRepo ? h("td", { class: "wrap" }, t.repo || "") : null,
           hasTime ? h("td", { title: t.updated_at ? fmtLocal(t.updated_at) : "" }, fmtShort(t.updated_at)) : null,
-          h("td", {}, openInHerdr(p.provider, t, msg)))))) : null);
+          h("td", {}, p.provider === "antigravity" ? h("a", { href: t.url, target: "_blank", rel: "noopener" }, "Open in browser") : openInHerdr(p.provider, t, msg)))))) : null);
   });
   return h("div", { class: "card", id: "cloud-card" }, head, msg,
     h("div", { class: "meta" }, `Snapshot ${fmtLocal(data.collected_at)}`), ...blocks);
