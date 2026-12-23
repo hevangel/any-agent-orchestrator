@@ -780,10 +780,12 @@ def cmd_web(args):
             result = web.login(target)
         elif args.action == "status":
             result = web.status(target)
-        elif target == "autoclaw" and (args.target != target or args.all):
-            continue  # AutoClaw requires explicit selection of an existing task.
+        elif target in {"autoclaw", "antigravity"} and (args.target != target or args.all):
+            continue  # Remote agent prompts require an explicit target.
         elif target == "autoclaw" and args.prompt is None:
             result = {"ok": False, "reason": "AutoClaw requires an explicit --prompt and --chat"}
+        elif target == "antigravity" and args.prompt is None:
+            result = {"ok": False, "reason": "Antigravity Web requires an explicit --prompt"}
         else:
             prompt, expect = drivers.check_prompt() if args.prompt is None else (args.prompt, None)
             try:
@@ -794,7 +796,7 @@ def cmd_web(args):
                 result = {"ok": False, "error": str(exc)}
         good = result.get("ok", result.get("loggedIn"))
         failed += not good
-        if args.json and args.target == target == "autoclaw" and not args.all and args.action != "login":
+        if args.json and args.target == target and target in {"autoclaw", "antigravity"} and not args.all and args.action != "login":
             _print(result, True)
             continue
         detail = result.get("reason") or result.get("error") or result.get("url") or ""
@@ -806,7 +808,7 @@ def cmd_web(args):
         if result.get("thinking"):
             print(result["thinking"], file=sys.stderr)
         if result.get("reply"):
-            reply = result["reply"] if target in {"grok", "autoclaw"} else result["reply"][:500]
+            reply = result["reply"] if target in {"grok", "autoclaw", "antigravity"} else result["reply"][:500]
             print(f"  {'':16} reply: {reply}")
     return 1 if failed else 0
 
@@ -1600,7 +1602,7 @@ def main(argv=None):
                         "quota: read the account's usage (muse, flow, gemini); "
                         "library/download: list or download Gemini or Muse Library items; "
                         "style: list, inspect, add, edit, or delete Gemini custom styles")
-    p.add_argument("target", nargs="?", help="chatgpt, claude, gemini, gemini-notebook, grok, muse, flow, flow-music, zai, autoclaw, codex-cloud, claude-code-web")
+    p.add_argument("target", nargs="?", help="chatgpt, claude, gemini, gemini-notebook, grok, muse, flow, flow-music, zai, autoclaw, antigravity, codex-cloud, claude-code-web")
     p.add_argument("op", nargs="?", help="style: list, get, add, edit, or delete")
     p.add_argument("style_target", nargs="?", help="style: ID, URL, @handle, or name for get, edit, or delete")
     p.add_argument("--all", action="store_true")
@@ -1667,7 +1669,7 @@ def main(argv=None):
     p.add_argument("--limit", type=int, help="library/download: maximum items to list or download")
     p.add_argument("--timeout", type=int, help="seconds to wait (ask: 120, image/video/audio: 720, comic --wait: 1200)")
     p.add_argument("-o", "--out", default="downloads", help="image/video/audio: parent directory for saved media")
-    p.add_argument("--json", action="store_true", help="media, quota, or AutoClaw status/sessions/read/ask: print structured results")
+    p.add_argument("--json", action="store_true", help="print structured media, quota, AutoClaw or Antigravity results")
     p.set_defaults(func=cmd_web)
 
     _grok_parser(sub)

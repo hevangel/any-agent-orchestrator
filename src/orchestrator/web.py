@@ -197,6 +197,9 @@ TARGETS = {
     "zai": {"url": "https://chat.z.ai/", "composer": ["textarea", "div[contenteditable='true']"], "chat": True},
     # The site opens a paired computer's task list. Existing tasks are selected in the UI.
     "autoclaw": {"url": "https://autoclaw-remote-web.z.ai/", "chat": False},
+    "antigravity": {"url": "https://antigravity.google.com/remote", "profile": "gemini",
+                    "composer": ["[role='combobox'][aria-label='Message input'][contenteditable='true']"],
+                    "settle": 2000, "chat": False},
     # Codex is a mode of chatgpt.com (web_codex.py, `aao codex`); same account, so it shares the
     # chatgpt profile and browser session. Here only the login check.
     "codex-cloud": {"url": "https://chatgpt.com/", "profile": "chatgpt",
@@ -915,7 +918,7 @@ def _reply_fields(target, text):
 
 
 def _run_page(target, prompt=None, expect=None, timeout_s=120, settle_ms=4000, passive=False, url=None,
-              files=None, repo=None, mode=None):
+              files=None, repo=None, mode=None, isolated_tab=False):
     """One page check or prompt turn. Prompts run as Submit (short locked UI step) -> Python Poll
     (short non-focus peeks) so multiple agents can wait for replies in parallel."""
     cfg = TARGETS[target]
@@ -945,7 +948,8 @@ def _run_page(target, prompt=None, expect=None, timeout_s=120, settle_ms=4000, p
                "reasoningHeader": target == "grok", "submitOnly": bool(prompt),
                **{k: cfg.get(k) for k in ("send", "user", "assistant", "busy", "strip", "mode", "status", "segment", "attach", "pace", "loggedOut")}}
     first = run_script(target, PAGE_SCRIPT.replace("__CFG__", json.dumps(payload)),
-                       timeout_s=max(90, settle_ms // 1000 + 90), focus=not passive, use_tab=not passive)
+                       timeout_s=max(90, settle_ms // 1000 + 90), focus=not passive,
+                       use_tab=isolated_tab or not passive)
     if not prompt or not first.get("sent"):
         return first
 
@@ -1080,15 +1084,19 @@ def status(target, settings=None, screenshot_path=None):
 
 def login(target, wait_minutes=15, settings=None):
     """Open a visible browser on the target and wait until a human has logged in."""
-    ok, _, err = open_target(target, headed=True, settings=settings, tab=False)
+    # Antigravity may reuse a browser whose original tab belongs to Gemini or Flow.
+    isolated_tab = target == "antigravity"
+    ok, _, err = open_target(target, headed=True, settings=settings, tab=isolated_tab)
     if not ok:
         return {"target": target, "loggedIn": False, "error": err}
     print(f"[{target}] log in in the browser window (profile {profile_dir(target, settings)}); waiting up to {wait_minutes} min ...")
     deadline = time.time() + wait_minutes * 60
     try:
+        if isolated_tab:
+            _run_page(target)
         while time.time() < deadline:
             # passive: a page reload or redirect here would wipe what the human is typing
-            state = _run_page(target, settle_ms=500, passive=True)
+            state = _run_page(target, settle_ms=500, passive=True, isolated_tab=isolated_tab)
             if state.get("loggedIn"):
                 print(f"[{target}] logged in; profile saved")
                 return {"target": target, **state}
@@ -1109,6 +1117,13 @@ def ask(target, prompt, expect=None, timeout_s=120, settings=None, screenshot_pa
             raise ValueError("AutoClaw accepts text prompts only")
         return web_autoclaw.control("ask", chat=chat, prompt=prompt, expect=expect,
                                     timeout_s=timeout_s, settings=settings, screenshot_path=screenshot_path)
+    if target == "antigravity":
+        from orchestrator import web_antigravity
+
+        if files or repo or mode:
+            raise ValueError("Antigravity Web accepts text prompts only")
+        return web_antigravity.ask(prompt, expect=expect, timeout_s=timeout_s, settings=settings,
+                                   screenshot_path=screenshot_path, chat=chat)
     ok, _, err = open_target(target, settings=settings)
     if not ok:
         return {"target": target, "ok": False, "error": err}

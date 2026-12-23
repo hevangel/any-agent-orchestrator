@@ -81,6 +81,7 @@ uv run aao config init|migrate|validate|path   # create config.json (or convert 
 uv run aao accounts [--agent claude --host local]   # list/validate config.json accounts, show which is used next
 uv run aao web login <site>|--all         # log in once by hand; the playwright-cli profile is saved
 uv run aao web status --all               # which saved web logins still work
+uv run aao web ask antigravity --prompt "..." [--chat <cloud-url|uuid>] [--timeout SECONDS] [--json]   # Remote Agents, Gemini browser profile
 uv run aao web image chatgpt|flow|gemini|grok|muse --prompt "..." [--reference FILE ...] [--aspect RATIO] [--chat ID] [--out DIR]
 uv run aao web video flow|gemini|grok|muse --prompt "..." [--reference FILE] [--out DIR]
 uv run aao web audio flow-music|grok|muse --prompt "..." [--out DIR]
