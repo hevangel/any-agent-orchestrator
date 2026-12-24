@@ -1,6 +1,6 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-12-23T15:42:27.247Z",
+  "updated_at": "2026-12-24T15:17:21Z",
   "updated_by": "ChatGPT",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
@@ -169,7 +169,7 @@
       "url": "https://openrouter.ai/collections/free-models",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-22",
+      "verified_at": "2026-12-24",
       "notes": "Model openrouter/free routes to an eligible zero-priced model, which may vary per call. OpenRouter :free variants require no credit purchase; default 50 requests/day and 20/min, 1,000/day after $10 purchased. No fixed token allowance. Verified OpenRouter free catalog: :free models are 20 requests/min and 50/day, rising to 1,000/day after a qualifying $10 credit purchase; failed requests count toward daily cap. Official collection reconfirmed 20 RPM, 50 requests/day without purchase or 1000/day after $10 credit purchase."
     },
     {
@@ -265,7 +265,7 @@
       "url": "https://hiapi.ai/en/promotions/signup-bonus-200",
       "expires": "2035-01-01",
       "status": "active",
-      "verified_at": "2026-12-23",
+      "verified_at": "2026-12-24",
       "notes": "New accounts get 200 credits for API and Playground, worth $0.10 at provider's 2,000 credits/$1 conversion. No purchase advertised for signup; payment-card and actual eligibility untested. Upcoming Nov 24-30 DeepSeek V4.1 Flash 10M tokens/day requires at least one successful account top-up (any amount) according to HiAPI's official Nov 10 checklist; NOT a no-purchase grant. Top-up bonus 5-10% and media spend-back 5-20% are purchase-gated. Trial credits alone may be insufficient for video generation."
     },
     {
@@ -823,7 +823,7 @@
       "url": "https://docs.inceptionlabs.ai/get-started",
       "expires": "2026-12-28",
       "status": "active",
-      "verified_at": "2026-12-13",
+      "verified_at": "2026-12-24",
       "notes": "Official quickstart confirms 100 million free tokens per new account, no payment details required. Mercury API and dashboard shut down after Dec 28, 2026; export logs and billing records and migrate integrations before cutoff. Rate limits and retention unverified; avoid sensitive data and adding payment details for free-only use."
     },
     {
@@ -876,27 +876,6 @@
       "notes": "PAID inference; Fast 1K $0.01125/image, Quality 1K $0.0225/image; generation and editing. Card, throughput, retention and exact cutoff unverified. Replaces earlier 50% promotion."
     },
     {
-      "id": "openrouter-meta-muse-ember-1-1-free",
-      "provider": "OpenRouter / Meta",
-      "offer": "Muse Ember 1.1 free execution model",
-      "kind": "free-tier",
-      "amount": "$0/M input; $0/M output",
-      "agent_ids": [
-        "opencode",
-        "pi",
-        "hermes",
-        "kilo"
-      ],
-      "access": [
-        "api"
-      ],
-      "url": "https://openrouter.ai/meta/muse-ember-1.1:free",
-      "expires": "2026-12-15",
-      "status": "unverified",
-      "verified_at": "2026-12-18",
-      "notes": "Lightweight coding subtasks and document processing, 1.05M context. Standard free-route limits apply; card, model-specific retention and expiry unverified. Pin free ID and disable paid fallback. Meta official launch terms confirm free through Dec 15 23:59 PST including OpenRouter; direct Meta rates thereafter $0.07/M input, $0.35/M output, $0.002/M cached input. Recheck route before expiry. Source: https://dev.meta.ai/resources/blog/build-with-muse-ember-1-1 Dec 16: announced promotion ended Dec 16 07:59 UTC; Vercel confirms standard billing, but OpenRouter model page still advertises zero pricing. Actual route availability unverified; do not use without checking live pricing. https://vercel.com/changelog/muse-ember-1-1-now-available-on-ai-gateway-for-free Dec 18: model page still says free, but current free router list omits it; remain unverified."
-    },
-    {
       "id": "asari-ultrafast-100-credit",
       "provider": "Asari AI",
       "offer": "Ultrafast inference promotional credits",
@@ -930,7 +909,7 @@
       "url": "https://hiapi.ai/en/promotions",
       "expires": "2026-12-31",
       "status": "active",
-      "verified_at": "2026-12-23",
+      "verified_at": "2026-12-24",
       "notes": "PAID relay inference, distinct from Google's direct free tier; automatic API and Playground discount for all users. Card, throughput, retention and exact expiry time unverified; normal billing after promotion."
     },
     {
@@ -1050,7 +1029,7 @@
       "url": "https://hiapi.ai/en/promotions/christmas",
       "expires": "2026-12-29",
       "status": "active",
-      "verified_at": "2026-12-23",
+      "verified_at": "2026-12-24",
       "notes": "Purchase required; single top-up minimum $50. Dec 15 08:00 UTC through Dec 29 07:59 UTC. Automatic bonus for all models; does not stack with other top-up rewards, highest eligible reward applies. Card, credit expiry, throughput and retention unverified. Paid balance consumed by inference."
     },
     {
@@ -1228,7 +1207,7 @@
       "url": "https://hiapi.ai/en/promotions/seedance-2-6-launch",
       "expires": "2026-12-26",
       "status": "active",
-      "verified_at": "2026-12-23",
+      "verified_at": "2026-12-24",
       "notes": "PAID inference Dec 19–26 for text-to-video, image-to-video and reference-to-video. Provider guide advertises $0.2888/sec starting promotional price at 720p. Card, rate limits, retention and exact cutoff unverified. Older model page says coming soon; live inference not tested. Regular pricing resumes."
     },
     {
@@ -1308,6 +1287,54 @@
       "status": "active",
       "verified_at": "2026-12-23",
       "notes": "Dec 22 quota applies to DeepSeek-V4.1-Flash-1214, DeepSeek-V4.1-Flash-1017, GLM-5.3-Flash and DeepSeek-V4-Flash. New account, verified phone where available and abuse checks; no purchase required, card not stated as required for inference. Spare capacity; RPM and Canadian phone eligibility unverified. OpenAI and Anthropic interfaces. Default zero retention and no training per https://docs.munito.ai/data-privacy; explicit storage retains responses 30 days. Avoid overflow and auto top-up; prepaid paid usage. Older DeepSeek 1017 deprecated and aliases change Jan 5. Pricing https://munito.ai/pricing."
+    },
+    {
+      "id": "telnyx-ai-pretrial",
+      "provider": "Telnyx",
+      "offer": "AI pretrial signup credit",
+      "kind": "trial",
+      "amount": "$25 in AI credits",
+      "agent_ids": [],
+      "access": [
+        "api"
+      ],
+      "url": "https://support.telnyx.com/en/articles/14327893-telnyx-pretrial-accounts",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-24",
+      "notes": "New email signup; no card or purchase. Shared across AI products including inference; exact trial duration, rate limits and regional eligibility unverified. Usage stops at exhaustion; no top-ups on pretrial. Upgrading replaces $25 with $5 full-account credit, not additive. Provider claims zero retention for inference https://telnyx.com/products/inference; other AI products may differ."
+    },
+    {
+      "id": "plugsky-free-api",
+      "provider": "Plugsky",
+      "offer": "Recurring Micro and Lite API free tier",
+      "kind": "free-tier",
+      "amount": "about 21 requests and 10,400 tokens per rolling 5-hour window",
+      "agent_ids": [],
+      "access": [
+        "api"
+      ],
+      "url": "https://plugsky.com/pricing",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-24",
+      "notes": "No card or purchase; email verification. New accounts from Nov 2; older accounts retain about 105 requests and 52,000 tokens per rolling 5-hour window until migration. 30 RPM, one concurrent request for new accounts, 32K input/2K output, two keys. Micro/Lite only; function calling paid. Quota exhaustion pauses usage; no overage fees advertised. Retention unverified. https://plugsky.com/free-api-key"
+    },
+    {
+      "id": "neuralwatt-trial-credit",
+      "provider": "Neuralwatt",
+      "offer": "Payment-method-gated inference trial",
+      "kind": "trial",
+      "amount": "$5.00 in free trial credit",
+      "agent_ids": [],
+      "access": [
+        "api"
+      ],
+      "url": "https://docs.neuralwatt.com/quickstart",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-24",
+      "notes": "New account, payment method required, no initial charge, valid 30 days. Current pricing and FAQ agree on $5; older registration page advertises $1, confirm at signup. OpenAI and Anthropic compatible; rate limits, retention and post-credit billing controls unverified. https://neuralwatt.com/pricing"
     }
   ]
 }
