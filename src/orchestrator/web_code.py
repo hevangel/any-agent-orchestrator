@@ -301,6 +301,7 @@ SCRIPT = r"""async page => {
       }
       case 'send': {
         await goto(cfg.url);
+        if (page.url().split(/[?#]/)[0] !== cfg.url.split(/[?#]/)[0]) return fail('the requested session did not open');
         if (await working()) return fail('the session is still working on a turn; wait for it first', await info());
         // the "limit reached" banner can be left over from an earlier turn: report it, do not trust it
         const s = await sendPrompt(cfg.prompt);
@@ -362,7 +363,7 @@ def where(item):
     parts = [p for p in parts if not any(w in p for w in PR_WORDS)]
     connection = next((p for p in parts if p in CONNECTION_WORDS), None)
     rest = [p for p in parts if p not in CONNECTION_WORDS]
-    if (rest and rest[0] == "Cloud") or (item.get("env") == "cloud" and not connection):
+    if ("Cloud" in rest) or (item.get("env") == "cloud" and not connection):
         return {"runs_on": "cloud", "machine": None, "connection": None}
     if rest or connection or item.get("env") == "bridge":
         machine = rest[0] if rest and rest[0] != "Remote Control" else None
@@ -370,9 +371,10 @@ def where(item):
     return {"runs_on": None, "machine": None, "connection": None}
 
 
-def sessions(settings=None):
+def sessions(settings=None, *, background=False):
     """Sidebar sections with each session's status, PR state and where it runs."""
-    result = web_chats.session(TARGET, "list", settings=settings)
+    result = (web_chats.run(TARGET, "list", settings=settings, background=True) if background
+              else web_chats.session(TARGET, "list", settings=settings))
     for section in result.get("sections") or []:
         for item in section["items"]:
             if item.get("type") == "code":

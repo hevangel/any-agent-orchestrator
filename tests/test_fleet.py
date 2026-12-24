@@ -213,7 +213,7 @@ def test_cli_agents_and_schedules_and_tui_machines(tmp_path, monkeypatch, capsys
     assert listed[0]["enabled"] is False
 
     agents_renderables = tui.render_agents_renderables(live_agents=fleet.list_agents(), schedules=listed)
-    assert len(agents_renderables) == 5   # live, spacer, cloud, spacer, schedules
+    assert len(agents_renderables) == 3   # Running Agents, spacer, schedules
     machines_renderables = tui.render_machines_renderables({"missing": True})
     assert len(machines_renderables) == 1
 
@@ -224,13 +224,13 @@ def test_server_collector_and_schedule_intervals():
     assert server.SCHEDULE_TICK_SECONDS == 60.0
 
 
-def test_cloud_providers_are_codex_claude_kiro(monkeypatch):
+def test_cloud_providers(monkeypatch):
     monkeypatch.setitem(machines.CLOUD_PROVIDERS, "codex", ("Codex cloud", lambda: ([], None), "codex"))
     monkeypatch.setitem(machines.CLOUD_PROVIDERS, "claude", ("Claude Code cloud", lambda: ([], "not read yet"), "claude"))
     monkeypatch.setitem(machines.CLOUD_PROVIDERS, "kiro", ("Kiro cloud sessions", lambda: (
         [machines._task("kiro", "k1", "T", "idle")], None), "kiro"))
     rows = machines.collect_cloud()
-    assert [m["provider"] for m in rows] == ["codex", "claude", "kiro"]
+    assert [m["provider"] for m in rows] == ["codex", "claude", "kiro", "antigravity"]
     assert rows[1]["status"] == "unavailable" and rows[2]["counts"] == {"idle": 1}
 
 
@@ -332,3 +332,107 @@ def test_open_cloud_session_closes_the_tab_when_start_fails(monkeypatch):
     except RuntimeError as exc:
         assert str(exc) == "agent name cloud-kiro-9a3b183e is already used"
     assert ("tab", "close", "wC:t9") in calls
+
+
+def test_one_off_waits_independently_and_does_not_repeat(tmp_path, monkeypatch):
+    path = tmp_path / "schedules.json"
+    now = datetime(2030, 2, 3, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr(fleet, "_now", lambda: now)
+    states = {("local", "a"): "idle", ("local", "b"): "working"}
+    monkeypatch.setattr(fleet, "_agent_statuses", lambda _: states)
+    sent = []
+    monkeypatch.setattr(fleet, "send_agent_input",
+                        lambda target, prompt, machine: sent.append(target) or {"ok": True})
+    entry = fleet.create_schedule("test", ["a", "b", "a"], after_minutes=15, wait_for_idle=True, path=path)
+    due = now + timedelta(minutes=15)
+    assert fleet.tick_schedules(now=due - timedelta(seconds=1), path=path) == []
+    fleet.tick_schedules(now=due, path=path)
+    assert sent == ["a"]
+    assert fleet.load_schedules(path)[0]["last_status"] == "Waiting for idle (1 pending)"
+    states.clear()
+    fleet.tick_schedules(now=due + timedelta(minutes=1), path=path)
+    assert sent == ["a"]
+    states[("local", "b")] = "done"
+    fleet.tick_schedules(now=due + timedelta(minutes=2), path=path)
+    assert sent == ["a", "b"]
+    final, = fleet.load_schedules(path)
+    assert not final["enabled"] and final["next_run_at"] is None and final["last_status"] == "sent"
+    assert not fleet.tick_schedules(now=due + timedelta(days=1), path=path)
+    with pytest.raises(ValueError, match="finished"):
+        fleet.run_schedule_now(entry["id"], path)
+    with pytest.raises(ValueError, match="finished"):
+        fleet.set_schedule_enabled(entry["id"], True, path)
+    assert sent == ["a", "b"]
+
+
+def test_one_off_local_datetime_pause_and_cli(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(fleet, "SCHEDULES_FILE", tmp_path / "schedules.json")
+    target = "cloud:claude:session_123"
+    when = "2034-11-09T08:05"
+    assert cli.main(["schedules", "add", "--prompt", "test", "--to", target, "--at", when, "--json"]) == 0
+    entry = json.loads(capsys.readouterr().out)["schedule"]
+    expected = datetime.fromisoformat(when).astimezone(timezone.utc).isoformat()
+    assert entry["next_run_at"] == expected
+    fleet.set_schedule_enabled(entry["id"], False)
+    assert fleet.set_schedule_enabled(entry["id"], True)["next_run_at"] == expected
+    sent = []
+    monkeypatch.setattr(fleet, "send_agent_input",
+                        lambda target, text, machine: sent.append((machine, target)) or {"ok": True})
+    fleet.run_schedule_now(entry["id"])
+    assert sent == [("cloud", "claude:session_123")]
+    assert not fleet.tick_schedules(datetime.fromisoformat(expected))
+
+
+@pytest.mark.parametrize("settings", [
+    {"after_minutes": -1}, {"after_minutes": 0.5}, {"after_minutes": 2, "cron": "* * * * *"},
+    {"run_at": "invalid"}, {"run_at": "2001-01-01T01:02"}, {"run_at": "2032-02-01T10:00", "after_minutes": 1},
+    {"interval_minutes": 5, "wait_for_idle": True}, {"interval_minutes": 2, "cron": "* * * * *"},
+])
+def test_invalid_one_off_settings(tmp_path, settings):
+    with pytest.raises(ValueError):
+        fleet.create_schedule("test", ["a"], path=tmp_path / "schedules.json", **settings)
+
+
+def test_one_off_uncertain_send_never_replays(tmp_path, monkeypatch):
+    path = tmp_path / "schedules.json"
+    fleet.create_schedule("test", ["a"], one_off=True, path=path)
+
+    def interrupted(*args, **kwargs):
+        raise RuntimeError("interrupted")
+
+    monkeypatch.setattr(fleet, "send_agent_input", interrupted)
+    with pytest.raises(RuntimeError):
+        fleet.tick_schedules(path=path)
+    result, = fleet.tick_schedules(path=path)
+    assert "Delivery unconfirmed" in result["error"] and result["schedule"]["finished_at"]
+
+
+def test_agents_preview_uses_latest_snapshot_without_live_calls(tmp_path, monkeypatch):
+    from orchestrator import server
+
+    path = tmp_path / "machines.json"
+    monkeypatch.setitem(server.API_FILES, "machines", path)
+    monkeypatch.setattr(fleet, "load_schedules", lambda: [{"id": "latest"}])
+    monkeypatch.setattr(fleet, "list_agents", lambda **_: pytest.fail("preview must not use SSH"))
+    monkeypatch.setattr(fleet, "launch_options", lambda: pytest.fail("preview must not call herdr"))
+    assert server.agents_preview()["live"]["agents"] == []
+    path.write_text(json.dumps({"collected_at": "2026-12-23T01:00:00+00:00", "machines": [
+        {"class": "local", "label": "my-pc", "herdr": {"agents": [{"name": "worker", "pane_id": "p"}]}},
+        {"class": "ssh", "label": "server", "herdr": {"agents": [{"name": "other"}]}},
+        {"class": "cloud", "label": "cloud", "herdr": {"agents": [{"name": "ignore"}]}}
+    ]}), encoding="utf8")
+    options = {"machines": ["local", "server"]}
+    cache = ({"collected_at": "2026-12-23T00:00:00+00:00", "agents": []}, options)
+    preview = server.agents_preview(cache)
+    assert [a["machine"] for a in preview["live"]["agents"]] == ["local", "server"]
+    assert preview["options"] == options and preview["schedules"] == [{"id": "latest"}]
+    cache[0]["collected_at"] = "2026-12-23T02:00:00+00:00"
+    assert server.agents_preview(cache)["live"] == cache[0]
+
+
+def test_agent_sort_uses_session_names_and_keeps_missing_last():
+    rows = [{"name": "z", "title": "A"}, {"name": "claude:id", "session": "agent10"},
+            {"name": "agent2", "title": "B"}]
+    assert fleet.sorted_agents(rows, "name") == [rows[2], rows[1], rows[0]]
+    assert fleet.sorted_agents(rows, "title", descending=True) == [rows[2], rows[0], rows[1]]
+    assert fleet.sorted_agents(rows, "status") == rows

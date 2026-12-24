@@ -23,6 +23,14 @@ def _print(data, as_json):
 
 
 def cmd_collect(args):
+    if getattr(args, "web", False):
+        from orchestrator import machines
+
+        if args.what != "cloud":
+            raise SystemExit("--web requires collect cloud")
+        result = machines.refresh_cloud_web()
+        if not result["ok"]:
+            print(result["error"], file=sys.stderr)
     for name in (COLLECTORS if args.what == "all" else [args.what]):
         print(f"collecting {name} ...", file=sys.stderr)
         data = COLLECTORS[name]()
@@ -41,9 +49,9 @@ def cmd_collect(args):
                     print(f"  {m['class']:5} {m['label']:24} {m['status']:12} {extra}  {m.get('error') or ''}")
             elif name == "cloud":
                 for p in data["providers"]:
-                    print(f"  {p['label']:22} {p['status']:12} {len(p['tasks'])} session(s)  {p.get('error') or ''}")
-                    for t in p["tasks"][:5]:
-                        print(f"      {t['state']:12} {(t['title'] or t['id'] or '')[:60]}")
+                    print(f"  {p['label']:22} {p['status']:12} {len(p['tasks'])} session(s)  {p.get('web_read_at') or ''}  {p.get('error') or ''}")
+                    for t in p["tasks"]:
+                        print(f"      {t['state']:12} {t.get('limit_reset') or ''} {(t['title'] or t['id'] or '')[:60]}")
             elif name == "quotas":
                 for a in data["accounts"]:
                     print(f"  {a['provider']:10} {a.get('plan') or '':10} [{a['source']}]")
@@ -74,13 +82,46 @@ def cmd_tui(args):
 def cmd_agents(args):
     from orchestrator import fleet
 
+    if args.op in ("questions", "answer"):
+        from orchestrator import agent_questions
+
+        if args.op == "questions":
+            result = agent_questions.inspect(args.target, args.machine)
+        else:
+            result = agent_questions.answer(args.target, args.machine, args.revision, args.answers)
+        print(json.dumps(result, indent=2))
+        return 0 if result.get("ok") else 1
+    if args.op == "console":
+        from orchestrator import cloud_control
+
+        cloud_control.split_target(args.target)
+        print("Cloud session", args.target, "  /log to reload, /quit to close")
+        command = "/log"
+        while command != "/quit":
+            if command:
+                result = (fleet.read_agent_log(args.target, machine="cloud") if command == "/log"
+                          else fleet.send_agent_input(args.target, command, machine="cloud"))
+                print(result.get("text") or result.get("error") or "Sent")
+            try:
+                command = input("Prompt> ").strip()
+            except (EOFError, KeyboardInterrupt):
+                break
+        return 0
     if args.op == "list":
-        res = fleet.list_agents(machine=args.machine)
+        res = fleet.running_agents(machine=args.machine)
+        res["agents"] = fleet.sorted_agents(res["agents"], args.sort, args.desc)
         if args.json:
             print(json.dumps(res, indent=2))
             return 0
         for a in res["agents"]:
-            print(f"{a['machine']:12} {a['name'] or a['pane_id'] or '-':20} {a['agent'] or '-':12} {a['status']:10} {a['cwd'] or ''}")
+            status = a.get("status") or ""
+            name = a.get("session") or a.get("name") or a.get("pane_id") or "-"
+            extra = f"  {a['name']}  {a.get('url') or ''}" if a["machine"] == "cloud" else ""
+            cells = {"status": f"{status:12}", "machine": f"{a['machine']:12}", "name": f"{name:20}",
+                     "agent": f"{a.get('agent') or '-':12}", "cwd": a.get("cwd") or "", "title": a.get("title") or ""}
+            print(" ".join(value for key, value in cells.items() if key not in args.hide)
+                  + ("" if "status" in args.hide else "  " + (a.get("limit_reset") or ""))
+                  + ("" if "name" in args.hide else extra))
         for m, err in res["errors"].items():
             print(f"! {m}: {err}", file=sys.stderr)
         return 0
@@ -95,7 +136,7 @@ def cmd_agents(args):
         return 0 if res["ok"] else 1
     if args.op == "send":
         raw_targets = [t.strip() for t in args.target.split(",") if t.strip()] + list(args.also or [])
-        if len(raw_targets) == 1 and ":" not in raw_targets[0]:
+        if len(raw_targets) == 1 and (args.machine == "cloud" or ":" not in raw_targets[0]):
             res = fleet.send_agent_input(raw_targets[0], args.text, machine=args.machine, keys=args.keys)
             if args.json:
                 print(json.dumps(res, indent=2))
@@ -103,7 +144,8 @@ def cmd_agents(args):
                 print(res["error"] or "send failed", file=sys.stderr)
             return 0 if res["ok"] else 1
         targets = [
-            ({"machine": t.partition(":")[0], "target": t.partition(":")[2]} if ":" in t
+            ({"machine": "cloud", "target": t} if args.machine == "cloud" else
+             {"machine": t.partition(":")[0], "target": t.partition(":")[2]} if ":" in t
              else {"machine": args.machine, "target": t})
             for t in raw_targets
         ]
@@ -168,8 +210,8 @@ def cmd_schedules(args):
             print(json.dumps({"schedules": rows}, indent=2))
             return 0
         for s in rows:
-            cadence = f"cron {s['cron']}" if s.get("cron") else f"every {s.get('interval_minutes')}m"
-            state = "active" if s.get("enabled") else "paused"
+            cadence = fleet.schedule_cadence(s)
+            state = "finished" if s.get("finished_at") else "active" if s.get("enabled") else "paused"
             idle = " idle-only" if s.get("only_when_idle") else ""
             to = ",".join(f"{t['machine']}:{t['target']}" for t in s.get("targets") or []) or "(launch: unsupported)"
             print(f"{s['id']}  {state:6}  {cadence:18}{idle}  {to}  next={s.get('next_run_at') or '-'}  {s['name']}")
@@ -178,7 +220,8 @@ def cmd_schedules(args):
         try:
             entry = fleet.create_schedule(
                 prompt=args.prompt, targets=args.to, interval_minutes=args.every, cron=args.cron,
-                only_when_idle=args.only_when_idle, name=args.name,
+                only_when_idle=args.only_when_idle, name=args.name, after_minutes=args.after,
+                run_at=args.at, wait_for_idle=args.wait_for_idle,
             )
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
@@ -191,7 +234,7 @@ def cmd_schedules(args):
     if args.op in ("pause", "resume"):
         try:
             entry = fleet.set_schedule_enabled(args.id, enabled=(args.op == "resume"))
-        except KeyError as exc:
+        except (KeyError, ValueError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
         print(json.dumps({"ok": True, "schedule": entry}, indent=2) if args.json else f"{entry['id']}: {'active' if entry['enabled'] else 'paused'}")
@@ -199,7 +242,7 @@ def cmd_schedules(args):
     if args.op == "run":
         try:
             res = fleet.run_schedule_now(args.id)
-        except KeyError as exc:
+        except (KeyError, ValueError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
         print(json.dumps(res, indent=2) if args.json else
@@ -208,13 +251,17 @@ def cmd_schedules(args):
     if args.op == "delete":
         try:
             fleet.delete_schedule(args.id)
-        except KeyError as exc:
+        except (KeyError, ValueError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
         print(json.dumps({"ok": True}) if args.json else f"deleted {args.id}")
         return 0
     if args.op == "tick":
-        ran = fleet.tick_schedules()
+        try:
+            ran = fleet.tick_schedules()
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
         print(json.dumps({"ran": ran}, indent=2) if args.json else f"ran {len(ran)} schedule(s)")
         return 0
     return 1
@@ -1571,6 +1618,7 @@ def main(argv=None):
     p = sub.add_parser("collect", help="run collectors and write state/*.json")
     p.add_argument("what", nargs="?", default="all", choices=["all", *COLLECTORS])
     p.add_argument("--json", action="store_true")
+    p.add_argument("--web", action="store_true", help="read saved Chrome sessions for collect cloud")
     p.set_defaults(func=cmd_collect)
 
     p = sub.add_parser("serve", help="serve the dashboard with background collectors")
@@ -1894,8 +1942,11 @@ def main(argv=None):
 
     p = sub.add_parser("agents", help="list, read, control, and launch running herdr agents", parents=[json_flag])
     ops = p.add_subparsers(dest="op", required=True)
-    o = ops.add_parser("list", help="list live running herdr agents across local and SSH machines", parents=[json_flag])
-    o.add_argument("--machine", help="filter to one machine (local or SSH label)")
+    o = ops.add_parser("list", help="list running agents across local, SSH and cloud machines", parents=[json_flag])
+    o.add_argument("--machine", help="filter to one machine (local, cloud or SSH label)")
+    o.add_argument("--hide", action="append", default=[], choices=["status", "machine", "name", "agent", "cwd", "title"])
+    o.add_argument("--sort", choices=["status", "machine", "name", "agent", "cwd", "title"])
+    o.add_argument("--desc", action="store_true", help="sort descending")
     o = ops.add_parser("read", help="tail output from a running agent", parents=[json_flag])
     o.add_argument("target", help="agent name or pane id")
     o.add_argument("--machine", help="machine label (default: local)")
@@ -1914,7 +1965,7 @@ def main(argv=None):
     o.add_argument("--workspace", help="workspace id to close")
     o = ops.add_parser("launch", help="launch a new coding agent into herdr", parents=[json_flag])
     o.add_argument("--agent", required=True, help="agent id with herdr_kind in agents.json")
-    o.add_argument("--machine", default="local", help="target machine (local or SSH label)")
+    o.add_argument("--machine", default="local", help="target machine (local, cloud or SSH label)")
     o.add_argument("--repo", help="owner/name to resolve checkout path from workspace/project-location.json")
     o.add_argument("--cwd", help="explicit working directory override")
     o.add_argument("--branch", help="optional git worktree branch to create")
@@ -1924,10 +1975,19 @@ def main(argv=None):
     o.add_argument("--permission", choices=["auto", "yolo"])
     o.add_argument("--model")
     o.add_argument("--name", help="custom herdr agent/workspace label")
-    o = ops.add_parser("open-cloud", help="open a Codex, Claude Code, or Kiro cloud session in herdr workspace aao-cloud-agents",
+    for command in ("questions", "answer"):
+        o = ops.add_parser(command, parents=[json_flag], help="inspect questions or submit a reviewed answer set")
+        o.add_argument("target", help="agent name, pane or provider:session-id")
+        o.add_argument("--machine", default="local")
+        if command == "answer":
+            o.add_argument("--revision", required=True, help="revision from agents questions")
+            o.add_argument("--answers", required=True, type=json.loads, help="JSON array of zero-based choice indexes or text")
+    o = ops.add_parser("console", help="read and send to an existing cloud session")
+    o.add_argument("target", help="provider:session-id")
+    o = ops.add_parser("open-cloud", help="open a cloud session in herdr workspace aao-cloud-agents",
                        parents=[json_flag])
-    o.add_argument("provider", choices=["codex", "claude", "kiro"])
-    o.add_argument("id", nargs="?", default="", help="session id (Codex opens its cloud task browser)")
+    o.add_argument("provider", choices=["codex", "claude", "kiro", "antigravity"])
+    o.add_argument("id", nargs="?", default="", help="cloud session ID")
     o.add_argument("--title", help="tab label")
     o.add_argument("--url", help="session URL (Claude Code attach)")
     p.set_defaults(func=cmd_agents)
@@ -1939,6 +1999,9 @@ def main(argv=None):
     o.add_argument("--prompt", required=True)
     o.add_argument("--to", action="append", required=True, metavar="MACHINE:AGENT",
                    help="running agent to send to, by herdr name or pane (local:w8:pB); repeat for several")
+    o.add_argument("--after", type=int, help="send once after N minutes")
+    o.add_argument("--at", help="send once at local YYYY-MM-DDTHH:MM or an ISO date-time with offset")
+    o.add_argument("--wait-for-idle", action="store_true", help="send once when idle, optionally after --at or --after")
     o.add_argument("--every", type=int, help="interval in minutes")
     o.add_argument("--cron", help="5-field cron expression in this computer's local time")
     o.add_argument("--only-when-idle", action="store_true", help="skip an agent that is busy at that moment")

@@ -7,7 +7,7 @@ Static branding in `dashboard/`: `favicon.svg` (preferred), `favicon.ico`, `favi
 | Tab | Source | Module |
 | --- | --- | --- |
 | Projects | `projects/*.json` + `workspace/project-location.json`: GitHub Project link, parent repo, owned submodule tree, external references, per-repo `machine`/`path` checkouts | `projects.py`, [spec/github_project.md](github_project.md#project-configs) |
-| Agents | live `herdr` agents (local + SSH). Select rows and send a prompt now, or fill in Repeat to schedule it: every N minutes, or a cron expression in this computer's local time (typed, or built in the calendar-icon dialog), optionally "run only when idle", which skips an agent whose status is not `idle`/`done` at that moment. A schedule only sends into agents that are already running; it never launches one. Interactive launch into `herdr` is a separate card, followed by the Cloud agents card (Codex cloud, Claude Code cloud, Kiro cloud sessions, each row with an Open in herdr button that opens it in the herdr workspace `aao-cloud-agents`, or reports that it is already open; `state/cloud.json` from the `cloud` collector every 2 min; [spec/machines.md](machines.md#cloud-agents-ai-labs)). The TUI uses `o` and the CLI uses `aao agents open-cloud`. Schedules: `state/schedules.json`. Per-machine query errors (an unreachable host) are not shown here; the Machines tab shows them | `fleet.py` |
+| Agents | **Running Agents** combines live local and SSH herdr agents with the latest cloud sessions. Select rows to send or schedule a prompt. Launch new agents and manage schedules below the table. Refresh cloud reads saved Chrome sessions headlessly or in a background tab and checks provider CLIs. Query live checks herdr. | [Cloud controls](machines.md#cloud-agents-ai-labs), `fleet.py` |
 | Machines | herdr machines + `config.json` `hosts` + SSH probe (each SSH card tagged `herdr` / `no herdr`) | `machines.py`, `probe.py`, [spec/machines.md](machines.md) |
 | Quotas | CLI status screens → Copilot entitlement API → Z.ai Coding Plan API → quota-cli → Codex logs; web usage pages (Muse, Flow, Gemini) | `quotas.py`, `quota_screens.py`, `web_muse.py`, `web_quota_google.py` |
 | Tokens & cost | local session logs on every machine, priced from the price table | `usage_scan.py`, `usage.py`, `pricing.py` |
@@ -23,7 +23,7 @@ Static branding in `dashboard/`: `favicon.svg` (preferred), `favicon.ico`, `favi
 - **quota-cli** (`cargo install quota-cli`) is optional and covers Kimi (and Grok when `grok` is not installed), which have no supported quota screen (and Copilot when the API read fails). It reports *remaining* %, converted to used %. A readable status screen replaces quota-cli's row for the same provider and account; if the screen fails, the quota-cli row stays.
 - **Codex session logs** carry `rate_limits` (primary = 5 h, secondary = weekly), read without any network call, when no Codex screen was read.
 - DeepSeek and Devin are never shown (`quotas.EXCLUDED`).
-- **CLI status screens**: `quota_screens.read_quota("claude")` opens Claude Code and runs its built-in `/usage`; `read_quota("codex")` runs `/status`. Each read uses a private herdr workspace, submits no natural-language prompt, waits for stable quota windows, and closes only that workspace. If the slash-command menu swallows the Enter (seen with Cursor about once in ten reads: the command stays typed in the input with its menu open), the reader presses Enter again, at most twice, and only when both the typed command and its menu entry are on screen. Startup screens follow the existing literal `startup_forms`; login screens are never answered. Other CLIs can be added with a verified built-in command in `agents.json` `quota_screen` and a parser in `quota_screens.py`. Local collection uses every installed CLI with that metadata; `AAO_QUOTA_SCREEN_AGENTS=claude,codex` limits it, and `none` disables it. Configured local account homes use `accounts.launch_spec`; the Python reader also accepts a saved herdr `machine` and its remote `cwd` for explicit remote reads. The dashboard collector currently reads local quota screens only.
+- **CLI status screens**: `quota_screens.read_quota("claude")` opens Claude Code and runs its built-in `/usage`; `read_quota("codex")` runs `/status`. Quota reads reuse one `aao-quotas` workspace per herdr machine. The initial shell keeps the workspace available between checks. Each read opens a background tab labelled `<cli>-<account>` (for example `claude-default` or `claude-work`), applies account settings only to that tab, submits no natural-language prompt, waits for stable quota windows, then closes only the tab it created. If the slash-command menu swallows the Enter (seen with Cursor about once in ten reads: the command stays typed in the input with its menu open), the reader presses Enter again, at most twice, and only when both the typed command and its menu entry are on screen. Startup screens follow the existing literal `startup_forms`; login screens are never answered. Other CLIs can be added with a verified built-in command in `agents.json` `quota_screen` and a parser in `quota_screens.py`. Local collection uses every installed CLI with that metadata; `AAO_QUOTA_SCREEN_AGENTS=claude,codex` limits it, and `none` disables it. Configured local account homes use `accounts.launch_spec`; the Python reader also accepts a saved herdr `machine` and its remote `cwd` for explicit remote reads. The dashboard collector currently reads local quota screens only.
 - Screen percentages labelled **left/remaining** are converted to used percentage. Context-window percentages and token totals are ignored.
 - **Reset times.** Every window carries `resets_at` (UTC) when its reset can be read, and keeps the screen's own words in `reset_text`. `quota_screens._reset` handles ISO timestamps, relative durations (`in 2d 3h`, `Refreshes in 22h 29m`), and local labels via `clock_reset`: clock times (`4pm`, `16:00`), clock plus date (`Nov 28, 8pm`, `12:38 AM on 24 Nov`) and dates (`Dec 5`, `2026-12-01`). A trailing IANA zone such as `(America/Vancouver)` is honoured (on Windows through the `tzdata` package); otherwise the collecting machine's zone is used, which is correct because screens are read locally. A missing year or day picks the next occurrence. A date without a clock time (Kiro, Cursor) is taken as local midnight and marked `reset_estimated`, shown with `~`. A label that matches none of these stays as `reset_text` only. The dashboard shows each window's countdown and the absolute reset time in the viewer's local time (for example `resets in 3h 47m (Tue, Nov 24 12:20 AM)`); `aao collect quotas` prints the same per window. Screen-format, login, and cleanup failures appear in Collector messages; they never become guessed quota values.
 - **Kiro** uses its built-in `/usage` in `kiro-cli chat`, reporting monthly credits used out of the plan allowance and the displayed reset date. **Antigravity** uses [`/usage`](https://antigravity.google/docs/cli/commands/usage/), reporting weekly and five-hour remaining quotas for Gemini and Claude/GPT, plus the separate Argon weekly quota when present. The reader scrolls the panel using only the keys in `agents.json` `quota_screen.read_pages`, merges windows by name and model group (a scrolled page whose group heading is off-screen is identified by its "Models within this group:" line; a later page that stays unreadable ends the read with the pages already read instead of timing out), and never sends a model prompt. Both readers are included in the default screen fallback list.
@@ -72,3 +72,59 @@ On the web dashboard, click a column heading to sort ascending; click again for 
 ## API price table controls
 
 Click a column heading to sort ascending; click again to sort descending. Price columns sort numerically, with missing values last in either direction. The funnel button beside each heading opens a searchable checklist of that column's values, including blanks. Select values and click Apply; filters on different columns combine. Clear filter resets one column, and Clear all filters resets every column. Sorting and applied filters remain in effect during automatic refreshes for the current page session.
+
+## Scheduling prompts
+
+Select one or more rows in Running Agents and enter a prompt. The timing switch defaults to **One-off**.
+
+- **One-off** sends now when both timing fields are blank. Choose **After** for a positive whole number of minutes or **At** for a date and time on the dashboard computer. Setting either clears the other. **Wait until idle** queues the prompt and checks each selected agent separately from the due time onward. Busy, unavailable and unknown agents stay pending. Finished targets receive no further attempts, including after a restart. Unconfirmed sends are reported as errors to avoid duplicate delivery.
+- **Repeat** requires **Every** in minutes or a five-field **Cron** expression in local time. **Run only when idle** skips busy agents for the current occurrence. It does not carry missed runs forward.
+
+Saved prompts require the dashboard server or the refreshing TUI to be running. The scheduler checks approximately once a minute. A manual check is available through `uv run aao schedules tick`. A paused one-off retains its original time. After resuming an overdue one-off, delivery starts at the next check. Run now advances a pending one-off to the current check and still observes the idle setting. Finished entries stay visible until deleted.
+
+The TUI schedule dialog (`s`) has the same modes. An untimed one-off created with Add runs on the next check. For immediate delivery use Send prompt in the control dialog (`a`). The CLI also accepts these forms:
+
+```sh
+uv run aao schedules add --to local:worker --prompt "Check progress" --after 15 --wait-for-idle
+uv run aao schedules add --to cloud:claude:session_ID --prompt "Review changes" --at 2030-04-15T10:30
+uv run aao schedules add --to local:worker --prompt "Check progress" --every 60 --only-when-idle
+uv run aao schedules add --to local:worker --prompt "Check progress" --cron "0 9 * * 1-5"
+```
+
+Use `--wait-for-idle` alone to start checking at the next tick. Scheduled timestamps are stored in UTC in `state/schedules.json`. A date with an explicit UTC offset is also accepted by the CLI.
+
+
+### Agents page loading
+
+On first load the browser requests `/api/agents/preview` alongside the live `/api/agents` request. The preview uses the most recent complete herdr query held in server memory or the newer machine snapshot, plus the current schedules. No SSH probes run in the preview. Saved rows are labelled while live results arrive. Launch options come from the previous full query or load with the first live response. The cloud list loads independently. Query live always requests a fresh fleet listing. Updating schedules reads only the schedules endpoint.
+
+
+### Inline logs and questions
+
+**Log** expands a transcript directly below the agent. **Q&A** on a waiting status opens the same pane.
+Reload checks the live session. Web sessions use the saved Chrome profile in the background.
+Kiro uses its attached CLI and can open an attachment in herdr if needed. Archived sessions and
+browser verification may require manual action.
+
+AAO reads numbered terminal menus with a visible cursor and recognized web question cards.
+When a form allows navigation before answering, AAO collects the pages and returns to the initial
+page. Select every answer, then press **Submit all answers**. AAO rechecks the questions and
+replays the selections in order. Delivery is sequential. If a later step fails, check the log before
+retrying. Questions revealed only after submission need a reload. Use the original interface for
+sign-in, secrets and unsupported controls.
+
+In the TUI use **a**, **Log / questions**, then enter a JSON array in the prompt field and choose
+**Answer**. In the CLI run `aao agents questions TARGET --machine cloud` and then
+`aao agents answer TARGET --machine cloud --revision REV --answers '[0,1]'`. Omit the machine
+for local agents. Each answer is a zero-based index, a list of indices for checkboxes, or a string
+where written replies are available.
+
+### Running Agents ordering
+
+Use the funnel beside a header to hide or restore columns. **Actions** stays visible and the
+browser remembers the selection. In the TUI press **f** to cycle columns and **h** to toggle the
+current sort column. Press **h** with no sort to restore all. Use `aao agents list --hide title --hide cwd`
+to omit columns from CLI text output. JSON still includes every field.
+
+
+Status is the first column. Click Status, Machine, Name, Agent, Dir/Repo or Title to sort. Click again to reverse the direction. Empty values stay last. The browser remembers the order across refreshes and reloads. Actions remains a control column. In the TUI, `f` cycles through columns and `v` reverses the order. The CLI accepts `uv run aao agents list --sort status --desc` with `status`, `machine`, `name`, `agent`, `cwd` or `title`.

@@ -460,6 +460,7 @@ SCRIPT = r"""async page => {
         const t = await threadArg();
         if (await busy()) return fail('the thread is still working; wait for it first');
         const before = await readThread();
+        if (page.url().split(/[?#]/)[0] !== t.url) return fail('the requested cloud thread did not open');
         await typePrompt(cfg.prompt);
         let sent = false;
         for (let i = 0; i < 40 && !(sent = (await readThread()).users > before.users || await busy()); i++) await wait(500);
@@ -499,10 +500,11 @@ SCRIPT = r"""async page => {
 }"""
 
 
-def run(op, timeout_s=300, **args):
+def run(op, timeout_s=300, *, background=False, **args):
     """One operation in the already open chatgpt.com browser (shared with the chatgpt target)."""
     payload = {"recipe": RECIPE, "op": op, "loginUrl": web.LOGIN_URL, "timeoutMs": timeout_s * 1000, **args}
-    return web.run_script(TARGET, SCRIPT.replace("__CFG__", json.dumps(payload)), timeout_s + 120)
+    runner = web.background_script if background else web.run_script
+    return runner(TARGET, SCRIPT.replace("__CFG__", json.dumps(payload)), timeout_s + 120)
 
 
 def session(op, settings=None, timeout_s=300, **args):

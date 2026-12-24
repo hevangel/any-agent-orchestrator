@@ -24,8 +24,8 @@ _status = {name: {"running": False, "last_ok": None, "last_error": None} for nam
 _locks = {name: threading.Lock() for name in COLLECTORS}
 
 
-def run_collector(name):
-    if not _locks[name].acquire(blocking=False):
+def run_collector(name, *, blocking=False):
+    if not _locks[name].acquire(blocking=blocking):
         return
     _status[name]["running"] = True
     try:
@@ -76,6 +76,24 @@ def projects_payload():
     return {"projects": out}
 
 
+def agents_preview(cached=None):
+    """Read the last complete fleet without starting subprocesses or waiting for SSH."""
+    from orchestrator import fleet
+
+    snapshot = read_json(API_FILES["machines"]) or {}
+    live, options = cached or (None, None)
+    if not live or (snapshot.get("collected_at") or "") > (live.get("collected_at") or ""):
+        agents = []
+        for machine in snapshot.get("machines") or []:
+            if machine.get("class") not in ("local", "ssh"):
+                continue
+            label = "local" if machine["class"] == "local" else machine.get("label")
+            if label:
+                agents.extend({**a, "machine": label} for a in (machine.get("herdr") or {}).get("agents") or [])
+        live = {"agents": agents, "collected_at": snapshot.get("collected_at")}
+    return {"live": live, "options": options, "preview": True, "schedules": fleet.load_schedules()}
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(DASHBOARD_DIR), **kwargs)
@@ -113,11 +131,17 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(_status)
             if name == "projects":
                 return self._json(projects_payload())
+            if name == "agents/preview":
+                return self._json(agents_preview(getattr(self.server, "last_agents", None)))
             if name == "agents":
                 machine = (parse_qs(url.query).get("machine") or [None])[0]
+                live = fleet.list_agents(machine=machine)
+                options = fleet.launch_options()
+                if not machine:
+                    self.server.last_agents = (live, options)
                 return self._json({
-                    "live": fleet.list_agents(machine=machine),
-                    "options": fleet.launch_options(),
+                    "live": live,
+                    "options": options,
                     "schedules": fleet.load_schedules(),
                 })
             if name == "schedules":
@@ -158,6 +182,15 @@ class Handler(SimpleHTTPRequestHandler):
                     name=body.get("name") or None,
                 )
                 return self._json(res)
+            if url.path in ("/api/agents/questions", "/api/agents/answer"):
+                from orchestrator import agent_questions
+
+                machine, target = body.get("machine") or "local", body.get("target") or ""
+                if not target:
+                    raise ValueError("Select an agent")
+                if url.path.endswith("/questions"):
+                    return self._json(agent_questions.inspect(target, machine))
+                return self._json(agent_questions.answer(target, machine, body.get("revision"), body.get("answers")))
             if url.path == "/api/agents/read":
                 return self._json(fleet.read_agent_log(
                     body.get("target") or "",
@@ -189,6 +222,8 @@ class Handler(SimpleHTTPRequestHandler):
                 entry = fleet.create_schedule(
                     prompt=body.get("prompt") or "",
                     targets=body.get("targets") or [],
+                    one_off=bool(body.get("one_off")), after_minutes=body.get("after_minutes"),
+                    run_at=body.get("run_at"), wait_for_idle=bool(body.get("wait_for_idle")),
                     interval_minutes=body.get("interval_minutes"),
                     cron=body.get("cron") or None,
                     only_when_idle=bool(body.get("only_when_idle")),
@@ -199,23 +234,20 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(fleet.open_cloud_session(
                     body.get("provider") or "", body.get("id") or "",
                     title=body.get("title") or None, url=body.get("url") or None))
-            if url.path == "/api/cloud/claude-refresh":
-                # The claude CLI cannot list cloud sessions: read the claude.ai/code sidebar through the
-                # saved browser login (opens Chrome), then rebuild the cloud snapshot.
+            if url.path in ("/api/cloud/refresh", "/api/cloud/antigravity-refresh", "/api/cloud/claude-refresh", "/api/cloud/codex-refresh"):
                 from orchestrator import machines
 
-                res = machines.refresh_claude_cloud()
-                if res.get("ok"):
-                    run_collector("cloud")
-                return self._json(res)
-            if url.path == "/api/cloud/codex-refresh":
-                # `codex cloud list` misses the Codex app's cloud threads: read the chatgpt.com Codex
-                # sidebar through the saved browser login (opens Chrome), then rebuild the snapshot.
-                from orchestrator import machines
-
-                res = machines.refresh_codex_cloud()
-                if res.get("ok"):
-                    run_collector("cloud")
+                if url.path == "/api/cloud/refresh":
+                    res = machines.refresh_cloud_web()
+                elif "antigravity" in url.path:
+                    res = machines.refresh_antigravity_cloud()
+                elif "claude" in url.path:
+                    res = machines.refresh_claude_cloud()
+                else:
+                    res = machines.refresh_codex_cloud()
+                run_collector("cloud", blocking=True)
+                if _status["cloud"]["last_error"]:
+                    return self._json({"ok": False, "error": _status["cloud"]["last_error"]})
                 return self._json(res)
             if url.path == "/api/schedules/toggle":
                 entry = fleet.set_schedule_enabled(body.get("id"), bool(body.get("enabled")))

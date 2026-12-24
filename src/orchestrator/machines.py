@@ -15,7 +15,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from orchestrator import probe
+from orchestrator import cloud_limits, probe
 
 PROBE_SOURCE = Path(probe.__file__).read_text(encoding="utf-8")
 SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
@@ -62,6 +62,8 @@ def summarize_herdr_agents(payload):
             "cwd": agent.get("cwd"),
             "title": agent.get("terminal_title_stripped") or agent.get("terminal_title"),
             "pane_id": agent.get("pane_id"),
+            "name": agent.get("name") or agent.get("agent_name"),
+            "workspace_id": agent.get("workspace_id"),
         })
     return {"counts": counts, "agents": rows}
 
@@ -155,6 +157,7 @@ def normalize_codex(payload):
         tasks.append(_task("codex", t.get("id"), t.get("title"), status, t.get("url"),
                            env.get("label") if isinstance(env, dict) else env,
                            t.get("updated_at") or t.get("updatedAt")))
+        cloud_limits.apply_limit(tasks[-1], t)
     return tasks
 
 
@@ -171,9 +174,13 @@ def normalize_kiro(payload):
                 continue
             # Kiro Web opens a session at app.kiro.dev/session/<sessionId> (EU profiles: eu-central-1.app.kiro.dev)
             url = f"{KIRO_WEB}/session/{s['sessionId']}" if s.get("sessionId") else None
-            tasks.append(_task("kiro", s.get("sessionId"), s.get("title"), s.get("status"), url,
+            status = s.get("status")
+            if isinstance(status, dict):
+                status = status.get("state") or status.get("type")
+            tasks.append(_task("kiro", s.get("sessionId"), s.get("title"), status, url,
                                repo=", ".join(s["repos"]) if isinstance(s.get("repos"), list) else s.get("repo"),
                                updated=s.get("updatedAt")))
+            cloud_limits.apply_limit(tasks[-1], s)
     tasks.sort(key=lambda t: t["updated_at"] or "", reverse=True)
     return tasks
 
@@ -189,7 +196,7 @@ def normalize_claude_web(listing):
             seen.add(item.get("id"))
             url = item.get("url") or (f"https://claude.ai/code/{item['id']}" if item.get("id") else None)
             tasks.append(_task("claude", item.get("id"), item.get("title"), item.get("status") or "unknown", url,
-                               pr=item.get("pr")))
+                               repo=item.get("repo"), pr=item.get("pr")))
     return tasks
 
 
@@ -199,7 +206,7 @@ def normalize_codex_web(listing):
     for t in (listing or {}).get("threads") or []:
         if t.get("runsOn") != "cloud" or not t.get("id"):
             continue
-        tasks.append(_task("codex", t["id"], t.get("title"), "active" if t.get("active") else "idle", t.get("url")))
+        tasks.append(_task("codex", t["id"], t.get("title"), "active" if t.get("active") else "idle", t.get("url"), repo=t.get("repo")))
     return tasks
 
 
@@ -239,7 +246,7 @@ def cloud_claude(limit=30):
 
     cached = read_json(STATE_DIR / CLAUDE_CLOUD_FILE)
     if not cached:
-        return [], "not read yet: the claude CLI cannot list cloud sessions; use Read claude.ai (opens your saved claude.ai login)"
+        return [], "not read yet: the claude CLI cannot list cloud sessions; use Read claude with your saved login"
     return (cached.get("tasks") or [])[:limit], None
 
 
@@ -250,10 +257,11 @@ def refresh_claude_cloud():
     from orchestrator import web_code
     from orchestrator.state import STATE_DIR, write_json
 
-    listing = web_code.sessions()
-    if listing.get("ok") is False:
-        return {"ok": False, "error": listing.get("error") or "could not read claude.ai/code"}
+    listing = web_code.sessions(background=True)
+    if not listing.get("ok") or not isinstance(listing.get("sections"), list):
+        return {"ok": False, "error": listing.get("error") or listing.get("reason") or "could not read claude.ai/code"}
     tasks = normalize_claude_web(listing)
+    cloud_limits.inspect_sessions("claude", tasks)
     write_json(STATE_DIR / CLAUDE_CLOUD_FILE, {"read_at": datetime.now(timezone.utc).isoformat(), "tasks": tasks})
     return {"ok": True, "tasks": tasks}
 
@@ -265,15 +273,66 @@ def refresh_codex_cloud(listing=None):
 
     from orchestrator.state import STATE_DIR, write_json
 
-    if listing is None:
+    manual = listing is None
+    if manual:
         from orchestrator import web_codex
 
-        listing = web_codex.session("threads", timeout_s=120)
+        listing = web_codex.run("threads", timeout_s=120, background=True)
     if not listing.get("ok"):
         return {"ok": False, "error": listing.get("reason") or listing.get("error") or "could not read chatgpt.com Codex"}
+    if not any(t.get("runsOn") for t in listing.get("threads") or []):
+        return {"ok": False, "error": "No Codex thread environments visible. Cloud list unverified."}
     tasks = normalize_codex_web(listing)
+    if manual:
+        cloud_limits.inspect_sessions("codex", tasks)
     write_json(STATE_DIR / CODEX_CLOUD_FILE, {"read_at": datetime.now(timezone.utc).isoformat(), "tasks": tasks})
     return {"ok": True, "tasks": tasks}
+
+
+ANTIGRAVITY_CLOUD_FILE = "antigravity_cloud.json"
+
+
+def refresh_antigravity_cloud():
+    from datetime import datetime, timezone
+
+    from orchestrator import web_antigravity
+    from orchestrator.state import STATE_DIR, write_json
+
+    listing = web_antigravity.sessions()
+    if not listing.get("ok"):
+        return {"ok": False, "error": listing.get("error") or listing.get("reason") or "Sidebar unavailable"}
+    tasks = {}
+    for row in listing["rows"]:
+        key = row.get("id") or ""
+        # Remote Control machine IDs begin with rc~. Only UUIDs identify hosted conversations.
+        if web_antigravity.CONVERSATION.fullmatch(key):
+            url = web_antigravity._conversation_url("c/" + key)
+            tasks[key] = _task("antigravity", key, row.get("title"), "unknown", url, repo=row.get("repo"))
+    cloud_limits.inspect_sessions("antigravity", tasks.values())
+    data = {"read_at": datetime.now(timezone.utc).isoformat(), "tasks": list(tasks.values())}
+    write_json(STATE_DIR / ANTIGRAVITY_CLOUD_FILE, data)
+    return {"ok": True, **data}
+
+
+def cloud_antigravity():
+    from orchestrator.state import STATE_DIR, read_json
+
+    cache = read_json(STATE_DIR / ANTIGRAVITY_CLOUD_FILE)
+    return (cache["tasks"], None) if cache else ([], "Read Antigravity to load cloud conversations")
+
+
+def refresh_cloud_web():
+    """Read saved browser profiles independently, keeping previous data on failure."""
+    errors = []
+    for label, read in (("Codex", refresh_codex_cloud), ("Claude", refresh_claude_cloud),
+                        ("Antigravity", refresh_antigravity_cloud)):
+        try:
+            result = read()
+            if not result.get("ok"):
+                errors.append(f"{label}: {result.get('error')}")
+        except Exception as exc:
+            errors.append(f"{label}: {exc}")
+    return {"ok": not errors, "error": " · ".join(errors)}
 
 
 CLOUD_PROVIDERS = {
@@ -286,22 +345,28 @@ CLOUD_PROVIDERS = {
     "kiro": ("Kiro cloud sessions", cloud_kiro,
              "new: kiro-cli chat --v3 --no-interactive --cloud --repo owner/repo '<task>' · "
              "follow up: kiro-cli chat --v3 --no-interactive --resume-id <id> '<msg>' · open: kiro-cli --resume-id <id>"),
+    "antigravity": ("Antigravity cloud", cloud_antigravity,
+                    "aao web ask antigravity --chat <uuid> --prompt <text>"),
 }
 
 
 def collect_cloud(enabled=None):
     from concurrent.futures import ThreadPoolExecutor
 
+    from orchestrator.state import STATE_DIR, read_json
+
+    web_files = {"antigravity": ANTIGRAVITY_CLOUD_FILE, "claude": CLAUDE_CLOUD_FILE, "codex": CODEX_CLOUD_FILE}
     chosen = [(p, v) for p, v in CLOUD_PROVIDERS.items() if enabled is None or p in enabled]
     with ThreadPoolExecutor(max_workers=max(1, len(chosen))) as pool:
         answers = list(pool.map(lambda item: item[1][1](), chosen))
     machines = []
     for (provider, (label, _, dispatch)), (tasks, error) in zip(chosen, answers):
+        cache = read_json(STATE_DIR / web_files[provider]) if provider in web_files else None
         counts = {}
         for task in tasks:
             counts[task["state"]] = counts.get(task["state"], 0) + 1
         machines.append({"id": f"cloud:{provider}", "label": label, "class": "cloud", "provider": provider,
-                         "dispatch": dispatch, "tasks": tasks, "error": error, "counts": counts,
+                         "web_read_at": (cache or {}).get("read_at"), "dispatch": dispatch, "tasks": tasks, "error": error, "counts": counts,
                          "status": "online" if error is None else "unavailable"})
     return machines
 

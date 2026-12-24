@@ -46,6 +46,12 @@ nav button[aria-selected="true"] { color: var(--ink); border-color: var(--ink-2)
 main { max-width: 1280px; margin: 0 auto; padding: 0 16px 48px; }
 section[hidden] { display: none; }
 .meta { color: var(--muted); font-size: 12px; }
+.agent-tools { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; align-items:start }
+.agent-tools > div { min-width:0 }
+.cloud-tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0 }
+.cloud-tools .meta { margin-right:10px }
+#running-agents td.wrap { min-width:100px; max-width:290px; overflow-wrap:anywhere }
+@media(max-width:1000px){ .agent-tools { grid-template-columns:minmax(0,1fr) } }
 .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 .host-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); }
 .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 14px 16px; min-width: 0; }
@@ -122,20 +128,36 @@ ul.tree li { margin: 3px 0; overflow-wrap: anywhere; }
 .fleet-form { display: grid; gap: 8px 12px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); align-items: end; margin-top: 8px; }
 .fleet-form label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--ink-2); }
 .fleet-form input, .fleet-form textarea, .fleet-form select { font: inherit; background: var(--page); color: var(--ink); border: 1px solid var(--ring); border-radius: 6px; padding: 5px 8px; }
+.fleet-form label[hidden] { display:none }
 .fleet-form .full { grid-column: 1 / -1; }
 .btn-sm { font: inherit; font-size: 11px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--ring); background: var(--page); color: var(--ink); cursor: pointer; }
 .btn-sm.danger { color: var(--critical); border-color: var(--critical); }
 .log-box { background: var(--page); border: 1px solid var(--grid); border-radius: 8px; padding: 10px; font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap; max-height: 280px; overflow: auto; margin-top: 8px; }
+.agent-detail td { padding:12px 16px; background:color-mix(in srgb, var(--s1) 4%, var(--surface)); white-space:normal; text-align:left }
+.agent-detail .log-box { max-width:calc(100vw - 120px); overflow-wrap:anywhere; margin-bottom:0 }
+.agent-detail fieldset { border:1px solid var(--grid); padding:12px; border-radius:8px; margin:10px 0; min-width:0 }
+.agent-detail .question-text { white-space:pre-wrap; overflow-wrap:anywhere; margin:0 0 10px; line-height:1.5 }
+.agent-detail .option { display:flex; align-items:flex-start; gap:8px; padding:7px; border-radius:6px; cursor:pointer; overflow-wrap:anywhere }
+.agent-detail .option:has(input:checked) { background:color-mix(in srgb,var(--s1) 15%,transparent) }
+.agent-detail textarea { width:100%; max-width:640px; font:inherit; padding:6px; border:1px solid var(--ring); background:var(--page); color:var(--ink) }
+.agent-question { color:var(--s1); font-weight:600; white-space:normal; }
+.agent-detail .links { align-items:center; flex-wrap:wrap }
+#running-agents [hidden] { display:none }
 tr.agent-row { cursor: pointer; }
 tr.agent-row:hover { background: color-mix(in srgb, var(--s1) 6%, transparent); }
 tr.agent-row.selected { background: color-mix(in srgb, var(--s1) 14%, transparent); }
 .sel-chips { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 12px; margin-top: 8px; }
 /* send / schedule box on the Agents tab */
 .send-box { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
-.send-box input[type=text], .send-box input[type=number], .cron-dialog input, .cron-dialog select { font: inherit; background: var(--page); color: var(--ink); border: 1px solid var(--ring); border-radius: 6px; padding: 5px 8px; }
+.send-box input[type=datetime-local], .send-box input[type=text], .send-box input[type=number], .cron-dialog input, .cron-dialog select { font: inherit; background: var(--page); color: var(--ink); border: 1px solid var(--ring); border-radius: 6px; padding: 5px 8px; }
 .send-line { display: flex; gap: 8px; align-items: center; }
 .send-line .prompt { flex: 1; min-width: 220px; }
 .sched-line { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 12px; color: var(--ink-2); }
+.schedule-mode { display:inline-flex; background:var(--page); border:1px solid var(--ring); border-radius:8px; padding:2px; gap:2px }
+.schedule-mode button { background:transparent; color:var(--ink-2); padding:5px 12px; font:inherit; border:0; border-radius:6px; cursor:pointer }
+.schedule-mode button[aria-pressed=true] { background:var(--ink); color:var(--page); font-weight:600 }
+.sched-fields { display:contents }
+.sched-fields[hidden] { display:none }
 .sched-line label { display: inline-flex; gap: 6px; align-items: center; }
 .sched-line input[type=number] { width: 72px; }
 .cron-field { position: relative; display: inline-flex; }
@@ -335,83 +357,251 @@ async function postJson(path, body) {
   const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
   return r.json();
 }
-async function refreshAgentsPanel() {
-  agentsBundle = await api("agents");
-  renderAgents(agentsBundle, { force: true });
+let agentsRequest = 0;
+async function refreshAgentsPanel(force = true) {
+  const request = ++agentsRequest;
+  const data = await api("agents");
+  if (request !== agentsRequest) return;
+  if (!data.live) {
+    agentsNotice = "Live query failed. Showing the last available rows.";
+    if (agentsBundle) renderAgents(agentsBundle, {force});
+    return;
+  }
+  if (agentsNotice.startsWith("Live query failed")) agentsNotice = "";
+  renderAgents(data, {force});
+}
+async function refreshSchedulesPanel() {
+  const data = await api("schedules");
+  if (data.schedules) agentsBundle.schedules = data.schedules;
+  renderAgents(agentsBundle, {force:true});
+}
+const agentColumns = [["status","Status"], ["machine","Machine"], ["name","Name"],
+                      ["agent","Agent"], ["cwd","Dir/Repo"], ["title","Title"]];
+const agentCollator = new Intl.Collator(undefined, {numeric:true, sensitivity:"base"});
+let agentOrder = {key:null, direction:1};
+try {
+  const order = JSON.parse(localStorage.getItem("aao-agent-order"));
+  if (agentColumns.some(([key]) => key === order?.key) && [1,-1].includes(order.direction)) agentOrder = order;
+} catch {}
+const hiddenAgentColumns = new Set();
+try {
+  const stored = JSON.parse(localStorage.getItem("aao-hidden-columns") || "[]");
+  for (const [key] of agentColumns) if (stored.includes(key)) hiddenAgentColumns.add(key);
+  if (hiddenAgentColumns.size === agentColumns.length) hiddenAgentColumns.clear();
+} catch {}
+function columnMenu(button, key) {
+  const pending = new Set(hiddenAgentColumns);
+  const controls = agentColumns.map(([k,label])=>{
+    const input = h("input", {type:"checkbox",checked:!pending.has(k), onchange:()=>{
+      if (input.checked) pending.delete(k); else pending.add(k);
+      apply.disabled = pending.size === agentColumns.length;
+    }});
+    return h("label",{},input,label);
+  });
+  const save = () => {
+    hiddenAgentColumns.clear();
+    for (const k of pending) hiddenAgentColumns.add(k);
+    try { localStorage.setItem("aao-hidden-columns",JSON.stringify([...hiddenAgentColumns])); } catch {}
+    menu.hidePopover();
+    renderAgents(agentsBundle,{force:true});
+  };
+  const apply = h("button",{class:"btn",onclick:save},"Apply");
+  const menu = h("div",{class:"price-filter-menu",popover:"auto",role:"dialog","aria-label":"Visible columns"},
+    h("strong",{},"Show columns"), ...controls,
+    h("div",{class:"price-filter-actions"},
+      h("button",{class:"btn-sm",onclick:()=>{pending.clear();save();}},"Show all"),
+      key && hiddenAgentColumns.size < agentColumns.length-1 ? h("button",{class:"btn-sm",onclick:()=>{
+        pending.clear(); for(const k of hiddenAgentColumns)pending.add(k); pending.add(key); save();
+      }},"Hide this column") : null, apply));
+  document.body.append(menu);
+  menu.showPopover();
+  const rect = button.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(rect.left,innerWidth-menu.offsetWidth-10))+"px";
+  menu.style.top = Math.max(8, Math.min(rect.bottom+4,innerHeight-menu.offsetHeight-10))+"px";
+  menu.addEventListener("toggle",e=>{if(e.newState==="closed")menu.remove();});
+}
+function columnIcon(key,label) {
+  const svg = s("svg",{viewBox:"0 0 16 16",fill:"currentColor","aria-hidden":"true"});
+  svg.append(s("path",{d:"M1 2h14L9.5 8v5l-3 1V8z"}));
+  return h("button",{class:"price-filter","aria-label":"Choose columns from "+label,title:"Show or hide columns",
+    "aria-haspopup":"dialog",onclick:e=>columnMenu(e.currentTarget,key)},svg);
+}
+function redrawLog() {
+  const old = $("#running-agents .table-wrap");
+  if (!old) return;
+  const next = renderLiveAgentsCard().querySelector(".table-wrap");
+  if (next) {next.scrollLeft=old.scrollLeft;old.replaceWith(next);}
+}
+async function showLog(machine,target,key,label,force=false) {
+  if (selectedLog?.sending) return;
+  if (!force && selectedLog?.key===key) {selectedLog=null;redrawLog();return;}
+  const entry=selectedLog={machine,target,key,label,loading:true,answers:[]};
+  redrawLog();
+  try {
+    const result=await postJson("/api/agents/questions",{machine,target});
+    if(selectedLog!==entry)return;
+    entry.text=result.text || "";
+    entry.questions=result.questions || [];
+    entry.revision=result.revision;
+    entry.error=result.ok ? "" : result.error || "Unable to read the log";
+  } catch(e) {entry.error=e.message;}
+  finally {
+    entry.loading=false;
+    if(selectedLog===entry){
+      redrawLog();
+      const log=$("#running-agents .log-box");
+      if(log)log.scrollTop=log.scrollHeight;
+    }
+  }
+}
+function detailRow(entry) {
+  const {machine,target,key,label}=entry;
+  const box=h("div",{class:"agent-log-content"});
+  const close=()=>{selectedLog=null;redrawLog();};
+  box.append(h("div",{class:"links"},h("b",{},label),
+    h("button",{class:"btn-sm",disabled:entry.loading||entry.sending,onclick:()=>showLog(machine,target,key,label,true)},"Reload"),
+    h("button",{class:"btn-sm",disabled:entry.sending,onclick:close},"Close")));
+  if(entry.loading)box.append(h("p",{class:"meta",role:"status"},"Reading log and questions…"));
+  if(entry.error)box.append(h("p",{class:"err",role:"alert"},entry.error));
+  const qs=entry.questions || [];
+  const locked=entry.sending || entry.done;
+  if(qs.length){
+    const ready=()=>qs.every((q,i)=>!q.manual && (Number.isInteger(entry.answers[i]) ||
+      (Array.isArray(entry.answers[i]) ? entry.answers[i].length : entry.answers[i]?.trim())));
+    const submit=h("button",{class:"btn",disabled:locked||!ready(),onclick:async()=>{
+      if(locked || !ready() || entry.sending || entry.done)return;
+      entry.sending=true; entry.error=""; redrawLog();
+      try {
+        const res=await postJson("/api/agents/answer",{machine,target,revision:entry.revision,answers:entry.answers});
+        if(!res.ok)entry.error=(res.submitted ? res.submitted+" submitted. " : "")+(res.error || "Submission failed");
+        else entry.notice="Submitted "+res.submitted+" answer(s). Reload to check for more questions.";
+      } catch(e){entry.error="Could not confirm delivery. Reload before trying again.";}
+      finally{entry.sending=false;entry.done=true;redrawLog();}
+    }},entry.sending?"Submitting…":qs.length===1?"Submit answer":"Submit all answers");
+    qs.forEach((q,i)=>{
+      const field=h("fieldset",{disabled:locked||q.manual},
+        h("legend",{},"Question "+(i+1)+" of "+qs.length),h("p",{class:"question-text"},q.prompt));
+      if(q.manual)field.append(h("span",{class:"meta"},"This question requires the provider’s own interface."));
+      else {
+        const text=q.free?h("textarea",{rows:2,placeholder:"Write a response","aria-label":"Written answer "+(i+1),
+          oninput:()=>{entry.answers[i]=text.value;field.querySelectorAll("input").forEach(el=>el.checked=false);submit.disabled=!ready();}
+        },typeof entry.answers[i]==="string"?entry.answers[i]:""):null;
+        q.options.forEach((opt,j)=>{
+          const input=h("input",{type:q.multiple?"checkbox":"radio",name:"answer-"+i,
+            checked:q.multiple?Array.isArray(entry.answers[i])&&entry.answers[i].includes(j):entry.answers[i]===j,
+            onchange:()=>{if(text)text.value="";
+              entry.answers[i]=q.multiple?[...field.querySelectorAll("input")].flatMap((it,k)=>it.checked?[k]:[]):j;
+              submit.disabled=!ready();
+            }});
+          field.append(h("label",{class:"option"},input,h("span",{},opt)));
+        });
+        if(text)field.append(text);
+      }
+      box.append(field);
+    });
+    if(!entry.done)box.append(submit);
+    if(entry.notice)box.append(h("p",{role:"status"},entry.notice));
+  }
+  if(entry.text)box.append(h("pre",{class:"log-box"},entry.text));
+  return h("tr",{class:"agent-detail"},h("td",{colspan:agentColumns.length+1-hiddenAgentColumns.size},box));
+}
+function agentHeading([key, label]) {
+  const active = agentOrder.key === key;
+  const ascending = agentOrder.direction === 1;
+  return h("th", {scope:"col",hidden:hiddenAgentColumns.has(key), "aria-sort":active ? (ascending ? "ascending" : "descending") : "none"},
+    h("button", {class:"price-sort", type:"button", "data-sort":key, "aria-label":"Sort by " + label,
+      onclick:() => {
+        agentOrder = {key, direction:active ? -agentOrder.direction : 1};
+        try { localStorage.setItem("aao-agent-order", JSON.stringify(agentOrder)); } catch {}
+        const old = $("#running-agents .table-wrap");
+        const offset = old.scrollLeft;
+        old.replaceWith(renderLiveAgentsCard().querySelector(".table-wrap"));
+        $("#running-agents .table-wrap").scrollLeft = offset;
+        $("#running-agents [data-sort=" + key + "]").focus({preventScroll:true});
+      }}, label, h("span", {"aria-hidden":"true"}, active ? (ascending ? " ↑" : " ↓") : " ↕")),columnIcon(key,label));
 }
 function renderLiveAgentsCard() {
   const live = (agentsBundle && agentsBundle.live) || {};
-  const list = live.agents || [];
+  const providers = cloudBundle?.providers || [];
+  const list = [...(live.agents || []), ...providers.flatMap(p => (p.tasks || []).map(t => ({
+    machine: "cloud", agent: p.provider, name: p.provider + ":" + t.id, status: t.state, cwd: t.repo, task: t, webRead:p.web_read_at
+  })))];
+  if (agentOrder.key) {
+    const value = a => agentOrder.key === "name" ? (a.task?.title || a.task?.id || a.name || a.pane_id || "") : (a[agentOrder.key] || "");
+    list.sort((a,b) => {
+      const x = value(a), y = value(b);
+      return x && y ? agentOrder.direction * agentCollator.compare(x,y) : Number(!x) - Number(!y);
+    });
+  }
   // Per-machine query errors (an unreachable host, say) are left to the Machines tab.
   const statusEl = h("div", { class: "meta", style: "margin-top:6px" }, agentsNotice);
-  const logWrap = h("div", {});
-  if (selectedLog) {
-    logWrap.append(
-      h("div", { class: "links", style: "margin-top:8px;align-items:center" },
-        h("b", {}, `Log: ${selectedLog.name} (${selectedLog.machine})`),
-        h("button", { class: "btn-sm", onclick: async () => {
-          const res = await postJson("/api/agents/read", { target: selectedLog.name, machine: selectedLog.machine, lines: 120 });
-          selectedLog.text = res.ok ? res.text : (res.error || "failed");
-          renderAgents(agentsBundle, { force: true });
-        } }, "Reload"),
-        h("button", { class: "btn-sm", onclick: () => { selectedLog = null; renderAgents(agentsBundle, { force: true }); } }, "Close")),
-      h("pre", { class: "log-box" }, selectedLog.text || "(empty)"));
-  }
   const selBar = selectedAgents.size ? h("div", { class: "sel-chips" },
     h("span", { class: "meta" }, `Selected (${selectedAgents.size}):`),
-    ...[...selectedAgents.values()].map(s => h("span", { class: "chip", style: "margin-left:0" }, `${s.machine}:${s.target}`)),
+    ...[...selectedAgents.values()].map(s => h("span", { class: "chip", style: "margin-left:0", title:s.target }, s.label || s.machine + ":" + s.target)),
     h("button", { class: "btn-sm", onclick: () => { selectedAgents.clear(); renderAgents(agentsBundle, { force: true }); } }, "Clear")) : null;
   const sendRow = renderSendBox(statusEl);
-  return h("div", { class: "card", style: "margin-bottom:12px" },
+  return h("div", { class: "card", id: "running-agents", style: "margin-bottom:12px" },
     h("div", { class: "links", style: "justify-content:space-between;align-items:center" },
-      h("h3", { style: "margin:0" }, "Running herdr agents (live)", h("span", { class: "chip" }, `${list.length} active`),
+      h("h3", { style: "margin:0" }, "Running Agents", h("span", { class: "chip" }, `${list.length} sessions`),
         h("span", { class: "meta", style: "margin-left:8px;font-weight:400" }, "click rows to select/unselect for multi-agent send")),
-      h("button", { class: "btn-sm", onclick: refreshAgentsPanel }, "Query live")),
+      h("span", {class:"meta", role:"status"}, agentsBundle?.preview ?
+        (live.collected_at ? "Saved " + fmtLocal(live.collected_at) + " · checking live…" : "Saved snapshot · checking live…") : "",
+        " ", h("button", { class: "btn-sm", onclick: () => refreshAgentsPanel() }, "Query live"))),
+    renderCloudTools(providers),
     list.length ? h("div", { class: "table-wrap" }, h("table", {},
-      h("tr", {}, ...["", "Machine", "Name", "Agent", "Status", "Dir", "Title", "Actions"].map(t => h("th", {}, t))),
-      list.map(a => {
+      h("tr", {}, ...agentColumns.map(agentHeading), h("th", {scope:"col"}, "Actions",columnIcon(null,"Actions"))),
+      list.flatMap(a => {
         const target = a.name || a.pane_id || "";
         const key = `${a.machine}\0${target}`;
         const isSel = selectedAgents.has(key);
-        return h("tr", {
+        const expanded=selectedLog?.key===key;
+        const ask=/blocked|awaiting|input|attention|approval|question|waiting|permission/i.test(a.status || "");
+        const toggle=()=>showLog(a.machine,target,key,a.task?.title || target);
+        const row=h("tr", {
           class: "agent-row" + (isSel ? " selected" : ""),
           onclick: ev => {
-            if (ev.target.closest("button")) return;
+            if (ev.target.closest("button,a")) return;
             if (selectedAgents.has(key)) selectedAgents.delete(key);
-            else selectedAgents.set(key, { machine: a.machine, target });
+            else selectedAgents.set(key, { machine: a.machine, target, label:a.task ? a.agent + ": " + (a.task.title || a.task.id) : null });
             renderAgents(agentsBundle, { force: true });
           },
         },
-          h("td", {}, isSel ? "✓" : ""),
+          h("td", {class:a.task ? "wrap" : null}, isSel ? "✓ " : "", ask ? h("button",{class:"btn-sm agent-question",onclick:toggle,"aria-expanded":String(expanded)},a.status+" · Q&A") : a.status || "",
+            a.task?.limit_reset ? h("div", {class:"meta"}, a.task.limit_reset) : null,
+            a.task && a.webRead && Date.now() - Date.parse(a.webRead) > 3600000
+              ? h("div", {class:"meta", title:fmtLocal(a.webRead)}, "Cached") : null),
           h("td", {}, a.machine),
-          h("td", {}, h("code", {}, target)),
+          a.task ? h("td", {class:"wrap"}, a.task.url
+            ? h("a", {href:a.task.url, target:"_blank", rel:"noopener", title:target}, a.task.title || a.task.id)
+            : a.task.title || a.task.id) : h("td", {}, h("code", {}, target)),
           h("td", {}, a.agent || ""),
-          h("td", {}, a.status || ""),
           h("td", { class: "wrap" }, a.cwd || ""),
           h("td", { class: "wrap" }, a.title || ""),
           h("td", {},
-            h("button", { class: "btn-sm", onclick: async () => {
-              const res = await postJson("/api/agents/read", { target, machine: a.machine, lines: 120 });
-              selectedLog = { name: target, machine: a.machine, text: res.ok ? res.text : (res.error || "failed") };
-              renderAgents(agentsBundle, { force: true });
-            } }, "Log"), " ",
-            h("button", { class: "btn-sm", onclick: async () => {
+            h("button", {class:"btn-sm",onclick:toggle,"aria-expanded":String(expanded)},expanded?"Close log":"Log"), " ",
+            h("button", { class: "btn-sm", title: a.agent === "kiro" && a.task ? "Stop local Kiro attachment" : null, onclick: async () => {
               const res = await postJson("/api/agents/stop", { target, machine: a.machine, kill: false, workspace_id: a.workspace_id });
-              statusEl.textContent = agentsNotice = res.ok ? `Stopped ${target}.` : `Error: ${res.error}`;
+              statusEl.textContent = agentsNotice = res.ok ? `Stop requested for ${target}.` : `Error: ${res.error}`;
               await refreshAgentsPanel();
             } }, "Stop"), " ",
-            h("button", { class: "btn-sm danger", onclick: async () => {
+            h("button", { class: "btn-sm danger",
+              disabled: !!a.task && !live.agents?.some(x => x.machine === "local" && x.name === "cloud-" + a.agent + "-" + a.task.id.replace(/[^a-z0-9]/gi,"").slice(-8)),
+              title: a.task ? "Kill the attached local herdr client only. Hosted sessions cannot be force-killed." : null,
+              onclick: async () => {
+              if (a.task && !confirm("Kill the local herdr attachment? The cloud session may continue.")) return;
               const res = await postJson("/api/agents/stop", { target, machine: a.machine, kill: true, workspace_id: a.workspace_id });
-              statusEl.textContent = agentsNotice = res.ok ? `Killed ${target}.` : `Error: ${res.error}`;
+              statusEl.textContent = agentsNotice = res.ok ? (a.task ? "Closed local attachment." : "Killed " + target + ".") : `Error: ${res.error}`;
               await refreshAgentsPanel();
-            } }, "Kill")));
+            } }, "Kill"), a.task ? " " : null, a.task ? openInHerdr(a.agent, a.task, statusEl) : null));
+        agentColumns.forEach(([k],i)=>row.cells[i].hidden=hiddenAgentColumns.has(k));
+        return expanded ? [row,detailRow(selectedLog)] : [row];
       })))
-      : h("p", { class: "meta" }, "No live running herdr agents reported."),
-    selBar, sendRow, logWrap, statusEl);
+      : h("p", { class: "meta" }, "No running agents reported."),
+    selBar, sendRow, statusEl);
 }
 // The prompt box sends now, or, with "every N minutes" or a cron schedule filled in, creates a
 // schedule that sends the same prompt into the selected running agents. The draft survives re-renders.
-const sendDraft = { text: "", every: "", cron: "", idle: false };
+const sendDraft = { text: "", repeat:false, after:"", at:"", wait:false, every: "", cron: "", idle: false };
 const CRON_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M12 14v3l2 1"/></svg>';
 function renderSendBox(statusEl) {
   const n = selectedAgents.size;
@@ -421,37 +611,73 @@ function renderSendBox(statusEl) {
   const cron = h("input", { type: "text", value: sendDraft.cron, placeholder: "0 9 * * 1-5", "aria-label": "Cron schedule" });
   const iconBtn = h("button", { type: "button", class: "cron-icon", title: "Build a cron schedule", "aria-label": "Build a cron schedule" });
   iconBtn.innerHTML = CRON_ICON;
+  const after = h("input", { type:"number", min:"1", value:sendDraft.after, placeholder:"min", "aria-label":"After N minutes" });
+  const at = h("input", { type:"datetime-local", value:sendDraft.at, "aria-label":"Local date and time" });
   const idle = h("input", { type: "checkbox", role: "switch" });
+  const wait = h("input", { type: "checkbox", role: "switch" });
   idle.checked = sendDraft.idle;
+  wait.checked = sendDraft.wait;
   const button = h("button", { class: "btn" });
-  const scheduled = () => Boolean(sendDraft.every || sendDraft.cron);
+  const onceBtn = h("button", {type:"button"}, "One-off");
+  const repeatBtn = h("button", {type:"button"}, "Repeat");
+  const toggle = (input, label) => h("label", {}, h("span", {class:"switch"}, input, h("span", {})), label);
+  const onceFields = h("div", {class:"sched-fields"},
+    h("label", {}, "After", after, "minutes"), h("span", {class:"meta"}, "or"),
+    h("label", {}, "At", at), toggle(wait, "Wait until idle"));
+  const repeatFields = h("div", {class:"sched-fields"},
+    h("label", {}, "Every", every, "minutes"), h("span", {class:"meta"}, "or"),
+    h("label", {}, "Cron", h("span", {class:"cron-field"}, cron, iconBtn)), toggle(idle, "Run only when idle"));
+  const hint = h("span", {class:"meta"});
+  const scheduled = () => Boolean(sendDraft.repeat || sendDraft.after || sendDraft.at || sendDraft.wait);
   const sync = () => {
-    sendDraft.text = prompt.value; sendDraft.every = every.value.trim(); sendDraft.cron = cron.value.trim(); sendDraft.idle = idle.checked;
-    button.textContent = scheduled() ? (n ? `Schedule for ${n}` : "Schedule") : (n > 1 ? `Send to ${n}` : "Send");
+    Object.assign(sendDraft, {text:prompt.value, after:after.value, at:at.value, wait:wait.checked,
+      every:every.value.trim(), cron:cron.value.trim(), idle:idle.checked});
+    onceFields.hidden = sendDraft.repeat;
+    repeatFields.hidden = !sendDraft.repeat;
+    onceBtn.setAttribute("aria-pressed", String(!sendDraft.repeat));
+    repeatBtn.setAttribute("aria-pressed", String(sendDraft.repeat));
+    hint.textContent = sendDraft.repeat ? "Cron uses this computer’s local time." :
+      wait.checked ? "Each agent gets the prompt once when idle, at or after the chosen time." :
+      scheduled() ? "Uses this computer’s local time." : "Leave both fields empty to send now.";
+    button.textContent = scheduled() ? (n ? "Schedule for " + n : "Schedule") : (n > 1 ? "Send to " + n : "Send now");
   };
-  for (const el of [prompt, every, cron]) el.addEventListener("input", sync);
-  idle.addEventListener("change", sync);
+  onceBtn.onclick = () => { sendDraft.repeat = false; sync(); };
+  repeatBtn.onclick = () => { sendDraft.repeat = true; sync(); };
+  for (const [field, alternative] of [[after,at],[at,after],[every,cron],[cron,every]]) {
+    field.addEventListener("input", () => { if (field.value) alternative.value = ""; sync(); });
+  }
+  for (const el of [prompt, idle, wait]) el.addEventListener("input", sync);
   iconBtn.addEventListener("click", () => openCronDialog(cron.value.trim(), value => {
-    cron.value = value; sync();
+    every.value = ""; cron.value = value; sync();
     if (!cron.isConnected) renderAgents(null, { force: true });
   }));
   const submit = async () => {
+    if (button.disabled) return;
     sync();
+    if (!(sendDraft.repeat ? every : after).reportValidity()) return;
+    if (!sendDraft.repeat && !at.reportValidity()) return;
+    if (sendDraft.repeat && !sendDraft.every && !sendDraft.cron) {
+      statusEl.textContent = agentsNotice = "Enter a repeat interval or a cron expression.";
+      every.focus(); return;
+    }
     const text = sendDraft.text.trim();
     if (!n) { statusEl.textContent = agentsNotice = "Select one or more running agents in the table first."; return; }
     if (!text) { statusEl.textContent = agentsNotice = "Type a prompt first."; prompt.focus(); return; }
-    const targets = [...selectedAgents.values()];
+    const targets = [...selectedAgents.values()].map(({machine,target}) => ({machine,target}));
     button.disabled = true;
     try {
       if (scheduled()) {
         const res = await postJson("/api/schedules", {
-          prompt: text, targets, cron: sendDraft.cron || null,
-          interval_minutes: sendDraft.cron ? null : Number(sendDraft.every), only_when_idle: sendDraft.idle,
+          prompt: text, targets,
+          ...(sendDraft.repeat ? { cron: sendDraft.cron || null,
+            interval_minutes: sendDraft.every ? Number(sendDraft.every) : null, only_when_idle: sendDraft.idle }
+            : { one_off:true, after_minutes:sendDraft.after ? Number(sendDraft.after) : null,
+                run_at:sendDraft.at || null, wait_for_idle:sendDraft.wait }),
         });
         if (!res.ok) { statusEl.textContent = agentsNotice = `Error: ${res.error}`; return; }
         statusEl.textContent = agentsNotice = `Scheduled for ${targets.length} agent(s); next run ${fmtLocal(res.schedule.next_run_at)}.`;
-        Object.assign(sendDraft, { text: "", every: "", cron: "" });
-        await refreshAgentsPanel();
+        Object.assign(sendDraft, { text:"", every:"", cron:"", after:"", at:"", repeat:false, idle:false, wait:false });
+        await refreshSchedulesPanel();
         return;
       }
       const res = await postJson("/api/agents/input", { targets, text });
@@ -468,12 +694,8 @@ function renderSendBox(statusEl) {
   return h("div", { class: "send-box" },
     h("div", { class: "send-line" }, prompt, button),
     h("div", { class: "sched-line" },
-      h("span", {}, "Repeat:"),
-      h("label", {}, "every", every, "minutes"),
-      h("span", { class: "meta" }, "or"),
-      h("label", {}, "cron", h("span", { class: "cron-field" }, cron, iconBtn)),
-      h("label", {}, h("span", { class: "switch" }, idle, h("span", {})), "Run only when idle"),
-      h("span", { class: "meta" }, "Leave both empty to send once now. Cron uses this computer's local time.")));
+      h("div", {class:"schedule-mode",role:"group","aria-label":"Schedule type"}, onceBtn, repeatBtn),
+      onceFields, repeatFields, hint));
 }
 function fmtShort(iso) {   // compact: a time for today, else a date
   const d = iso ? new Date(iso) : null;
@@ -580,7 +802,7 @@ function openCronDialog(current, onUse) {
 }
 function renderLaunchCard() {
   const opts = (agentsBundle && agentsBundle.options) || { machines: ["local"], agents: [], repos: [], accounts: [] };
-  const mSel = h("select", {}, (opts.machines || ["local"]).map(m => h("option", { value: m }, m)));
+  const mSel = h("select", {}, [...(opts.machines || ["local"]), "cloud"].map(m => h("option", { value: m }, m)));
   const aSel = h("select", {}, (opts.agents || []).map(a => h("option", { value: a.id }, `${a.id} (${a.name})`)));
   const rSel = h("select", {}, [h("option", { value: "" }, "(custom / none)"), ...(opts.repos || []).map(r => h("option", { value: r.repo }, `${r.repo} [${r.project_id}]`))]);
   const cwdIn = h("input", { placeholder: "Working directory (auto from repo)" });
@@ -588,7 +810,7 @@ function renderLaunchCard() {
     const r = (opts.repos || []).find(x => x.repo === rSel.value);
     if (!r) return;
     const match = (r.locations || []).find(l => l.machine === mSel.value && l.path) || (r.locations || []).find(l => l.path);
-    if (match) cwdIn.value = match.path;
+    if (match && mSel.value !== "cloud") cwdIn.value = match.path;
   };
   rSel.addEventListener("change", syncCwd);
   mSel.addEventListener("change", syncCwd);
@@ -599,23 +821,41 @@ function renderLaunchCard() {
   const promptIn = h("textarea", { rows: 2, placeholder: "Initial prompt to send once idle…" });
   const msg = h("div", { class: "meta", style: "margin-top:6px" });
   const btn = h("button", { class: "btn", onclick: async () => {
-    btn.disabled = true; msg.textContent = "Launching into herdr…";
+    const cloud = mSel.value === "cloud";
+    if (cloud && !promptIn.value.trim() && !issueIn.value.trim()) { msg.textContent = "Enter a cloud prompt or issue."; return; }
+    btn.disabled = true; msg.textContent = cloud ? "Launching cloud session…" : "Launching into herdr…";
     try {
       const res = await postJson("/api/agents/launch", {
-        machine: mSel.value, agent: aSel.value, repo: rSel.value || null, cwd: cwdIn.value.trim() || null,
-        worktree_branch: branchIn.value.trim() || null, account: acctSel.value || null,
+        machine: mSel.value, agent: aSel.value, repo: rSel.disabled ? null : rSel.value || null, cwd: cloud ? null : cwdIn.value.trim() || null,
+        worktree_branch: cloud ? null : branchIn.value.trim() || null, account: cloud ? null : acctSel.value || null,
         permission: permSel.value, issue: issueIn.value.trim() || null, prompt: promptIn.value.trim() || null,
       });
       if (res.ok) {
-        msg.textContent = `Launched ${res.agent_name} on ${res.machine} (${res.cwd || "default dir"}).`;
+        agentsNotice = msg.textContent = cloud ? "Started " + res.agent_name + " in the cloud. Refresh cloud to see the session." : "Launched " + res.agent_name + " on " + res.machine + ".";
+        promptIn.value = "";
         await refreshAgentsPanel();
       } else {
         msg.textContent = `Error: ${res.error || "launch failed"}`;
       }
     } finally { btn.disabled = false; }
   } }, "Launch into herdr");
-  return h("div", { class: "card" },
-    h("h3", {}, "Launch new agent into herdr"),
+  const localOptions = [...aSel.options];
+  function syncLaunch() {
+    const cloud = mSel.value === "cloud";
+    for (const input of [cwdIn, branchIn, acctSel, permSel]) input.parentElement.hidden = cloud;
+    rSel.disabled = cloud && ["codex", "antigravity"].includes(aSel.value);
+    rSel.parentElement.hidden = rSel.disabled;
+    promptIn.placeholder = cloud ? "Required initial cloud prompt" : "Initial prompt to send once idle…";
+    btn.textContent = cloud ? "Launch cloud agent" : "Launch into herdr";
+    msg.textContent = !cloud ? "" : ({claude:"Uses the local checkout for the selected repo.", codex:"Uses the default Codex cloud environment.", antigravity:"Uses Remote with No Project and Request Review.", kiro:"Starts a Kiro cloud sandbox. Tools run without approval prompts."})[aSel.value];
+  }
+  mSel.addEventListener("change", () => {
+    aSel.replaceChildren(...(mSel.value === "cloud" ? ["claude","codex","kiro","antigravity"].map(id=>h("option",{value:id},id)) : localOptions));
+    syncLaunch();
+  });
+  aSel.addEventListener("change", syncLaunch);
+  return h("div", { class: "card", id:"agent-launch" },
+    h("h3", {}, "Launch new agent"),
     h("div", { class: "fleet-form" },
       h("label", {}, "Machine", mSel),
       h("label", {}, "Agent", aSel),
@@ -633,32 +873,32 @@ function renderSchedulesCard() {
   const msg = h("div", { class: "meta", style: "margin-top:6px" });
   return h("div", { class: "card" },
     h("h3", {}, "Scheduled prompts", h("span", { class: "chip" }, `${list.length}`)),
-    h("p", { class: "meta" }, "Prompts sent on a schedule into running agents. Create one from the prompt box above: select agents, type the prompt, fill in Repeat."),
+    h("p", { class: "meta" }, "Select agents above and choose One-off or Repeat in the prompt box."),
     list.length ? h("div", { class: "table-wrap" }, h("table", {},
       h("tr", {}, ...["Prompt", "Agents", "Cadence", "State", "Next run", "Last run", "Actions"].map(t => h("th", {}, t))),
       list.map(s => {
-        const cadence = s.cron ? `cron ${s.cron}` : `every ${s.interval_minutes}m`;
+        const cadence = s.one_off ? "One-off" : s.cron ? `cron ${s.cron}` : `every ${s.interval_minutes}m`;
         const targets = (s.targets || []).map(t => `${t.machine}:${t.target}`).join(", ");
         return h("tr", {},
           h("td", { class: "wrap" }, s.prompt || s.name),
           h("td", { class: "wrap" }, targets || h("span", { class: "err" }, "launch schedule (unsupported)")),
-          h("td", {}, h("code", {}, cadence), s.only_when_idle ? h("span", { class: "chip" }, "idle only") : null),
-          h("td", {}, statusBadge(s.enabled ? "live" : "stale")),
-          h("td", {}, s.enabled ? fmtLocal(s.next_run_at) : "paused"),
+          h("td", {}, h("code", {}, cadence), s.wait_for_idle ? h("span", {class:"chip"}, "wait until idle") : s.only_when_idle ? h("span", { class: "chip" }, "idle only") : null),
+          h("td", {}, s.finished_at ? "Finished" : s.enabled ? "Active" : "Paused"),
+          h("td", {}, s.finished_at ? "—" : s.enabled ? fmtLocal(s.next_run_at) : "paused"),
           h("td", { class: "wrap" }, s.last_status ? `${s.last_status}${s.last_error ? ": " + s.last_error : ""}` : "never"),
           h("td", {},
-            h("button", { class: "btn-sm", onclick: async () => {
+            !s.finished_at && h("button", { class: "btn-sm", onclick: async () => {
               const res = await postJson("/api/schedules/run", { id: s.id });
               msg.textContent = res.ok ? `Ran: ${res.schedule.last_status}.` : `Error: ${res.error}`;
-              await refreshAgentsPanel();
+              await refreshSchedulesPanel();
             } }, "Run now"), " ",
-            h("button", { class: "btn-sm", onclick: async () => {
+            !s.finished_at && h("button", { class: "btn-sm", onclick: async () => {
               await postJson("/api/schedules/toggle", { id: s.id, enabled: !s.enabled });
-              await refreshAgentsPanel();
+              await refreshSchedulesPanel();
             } }, s.enabled ? "Pause" : "Resume"), " ",
             h("button", { class: "btn-sm danger", onclick: async () => {
               await postJson("/api/schedules/delete", { id: s.id });
-              await refreshAgentsPanel();
+              await refreshSchedulesPanel();
             } }, "Delete")));
       })))
       : h("p", { class: "meta" }, "No scheduled prompts yet."),
@@ -668,19 +908,35 @@ function renderAgents(data, { force = false } = {}) {
   agentsBundle = data || agentsBundle;
   const sec = $("#tab-agents");
   // The 30 s auto-refresh must not wipe a prompt being typed or close the cron builder.
-  const busy = document.querySelector("dialog.cron-dialog[open]") || document.activeElement?.closest?.("#tab-agents .send-box");
-  if (busy && !force && data) return;
+  const busy = document.querySelector("dialog.cron-dialog[open]") || document.activeElement?.closest?.("#tab-agents .send-box, #tab-agents .agent-detail");
+  if (busy && !force && data) {
+    // Finish showing a live result as soon as editing ends, without moving the cursor.
+    const container = busy.closest("dialog") || busy;
+    if (!container.dataset.pendingUpdate) {
+      container.dataset.pendingUpdate = "1";
+      container.addEventListener(container.matches("dialog") ? "close" : "focusout", () => {
+        delete container.dataset.pendingUpdate;
+        setTimeout(() => { if (container.isConnected || container.matches("dialog")) renderAgents(agentsBundle); }, 0);
+      }, {once:true});
+    }
+    return;
+  }
+  if ($("#agent-launch") && $("#running-agents")) {
+    $("#running-agents").replaceWith(renderLiveAgentsCard());
+    $("#agent-launch").nextElementSibling.replaceWith(renderSchedulesCard());
+    return;
+  }
   fill(sec,
-    h("p", { class: "meta" }, "Live ", h("code", {}, "herdr"), " agents across local and SSH machines, interactive launching with ", h("code", {}, "workspace/project-location.json"), " checkouts, and prompts sent into running agents now or on a schedule."),
     renderLiveAgentsCard(),
-    h("div", { class: "grid" }, renderLaunchCard(), renderCloudCard(), renderSchedulesCard()));
+    h("div", { class: "agent-tools" }, (agentsBundle?.options ? renderLaunchCard()
+      : h("div", {class:"card meta"}, "Loading launch options…")), renderSchedulesCard()));
 }
 /* Cloud agents: sessions hosted by the AI labs (state/cloud.json, refreshed every 2 min). */
 let cloudBundle = null;
 function renderCloud(data) {
   cloudBundle = data;
-  const el = $("#cloud-card");
-  if (el) el.replaceWith(renderCloudCard());
+  const el = $("#running-agents");
+  if (el && !document.activeElement?.closest?.(".send-box, .agent-detail")) el.replaceWith(renderLiveAgentsCard());
 }
 // Opens the session in the herdr workspace "aao-cloud-agents" (created on first use), attached
 // with the provider's own CLI: kiro-cli chat --resume-id, claude --cloud, codex cloud.
@@ -693,52 +949,36 @@ function openInHerdr(provider, t, msg) {
       msg.textContent = !res.ok ? `Error: ${res.error}`
         : res.reused ? `Already open in herdr workspace "${res.workspace}" as ${res.agent_name || res.pane_id}`
         : `Opened in herdr workspace "${res.workspace}": ${res.command}`;
+      if (res.ok) { agentsNotice = msg.textContent; await refreshAgentsPanel(); }
     } finally { btn.disabled = false; }
   } }, "Open in herdr");
   return btn;
 }
-function renderCloudCard() {
-  const data = cloudBundle;
-  const msg = h("div", { class: "meta", style: "margin-top:6px" });
-  const refresh = h("button", { class: "btn-sm", onclick: async () => {
-    refresh.disabled = true; msg.textContent = "Reading cloud sessions…";
-    await fetch("/api/refresh?what=cloud", { method: "POST" });
-    setTimeout(async () => { renderCloud(await api("cloud")); }, 6000);
-  } }, "Refresh");
-  const head = h("div", { class: "links", style: "justify-content:space-between;align-items:center" },
-    h("h3", { style: "margin:0" }, "Cloud agents"), refresh);
-  if (!data || data.missing)
-    return h("div", { class: "card", id: "cloud-card" }, head,
-      h("p", { class: "meta" }, "No cloud snapshot yet; it is collected in the background, or run ", h("code", {}, "uv run aao collect cloud"), "."), msg);
-  const blocks = (data.providers || []).map(p => {
-    const counts = Object.entries(p.counts || {}).map(([k, v]) => `${v} ${k}`).join(", ") || "no sessions";
-    const tasks = (p.tasks || []).slice(0, 8);
-    const hasRepo = tasks.some(t => t.repo), hasTime = tasks.some(t => t.updated_at);
-    const readClaude = p.provider === "claude" ? h("button", { class: "btn-sm", title: "Opens your saved claude.ai login in Chrome and reads the Claude Code session list", onclick: async ev => {
-      ev.currentTarget.disabled = true; msg.textContent = "Reading claude.ai/code (opens Chrome)…";
-      const res = await postJson("/api/cloud/claude-refresh", {});
-      msg.textContent = res.ok ? `Read ${res.tasks.length} Claude Code cloud session(s).` : `Error: ${res.error}`;
-      renderCloud(await api("cloud"));
-    } }, "Read claude.ai") : p.provider === "codex" ? h("button", { class: "btn-sm", title: "Opens your saved chatgpt.com login in Chrome and reads the Codex cloud threads (codex cloud list only shows legacy tasks)", onclick: async ev => {
-      ev.currentTarget.disabled = true; msg.textContent = "Reading chatgpt.com Codex (opens Chrome)…";
-      const res = await postJson("/api/cloud/codex-refresh", {});
-      msg.textContent = res.ok ? `Read ${res.tasks.length} Codex cloud thread(s).` : `Error: ${res.error}`;
-      renderCloud(await api("cloud"));
-    } }, "Read chatgpt.com") : null;
-    return h("div", { class: "cloud-provider" },
-      h("div", { class: "links", style: "justify-content:space-between;align-items:center;margin-top:10px" },
-        h("b", {}, p.label), h("span", {}, statusBadge(p.status), " ", h("span", { class: "meta" }, counts), " ", readClaude)),
-      p.error ? h("div", { class: "meta" }, p.error) : null,
-      tasks.length ? h("div", { class: "table-wrap" }, h("table", {},
-        h("tr", {}, ...["Session", "State", hasRepo ? "Repo" : null, hasTime ? "Updated" : null, ""].filter(t => t !== null).map(t => h("th", {}, t))),
-        tasks.map(t => h("tr", {},
-          h("td", { class: "wrap" }, t.url ? h("a", { href: t.url, target: "_blank", rel: "noopener" }, t.title || t.id) : (t.title || t.id)),
-          h("td", {}, t.state), hasRepo ? h("td", { class: "wrap" }, t.repo || "") : null,
-          hasTime ? h("td", { title: t.updated_at ? fmtLocal(t.updated_at) : "" }, fmtShort(t.updated_at)) : null,
-          h("td", {}, openInHerdr(p.provider, t, msg)))))) : null);
-  });
-  return h("div", { class: "card", id: "cloud-card" }, head,
-    h("div", { class: "meta" }, `Updated ${fmtLocal(data.collected_at)}`), ...blocks, msg);
+let cloudBusy = false, cloudNote = "";
+async function refreshCloud(provider = "") {
+  if (cloudBusy) return;
+  cloudBusy = true;
+  cloudNote = "Reading cloud sessions in Chrome…";
+  renderCloud(cloudBundle);
+  try {
+    const res = await postJson("/api/cloud/" + (provider ? provider + "-" : "") + "refresh", {});
+    cloudNote = res.ok ? "" : "Refresh incomplete. " + res.error;
+    renderCloud(await api("cloud"));
+  } catch (err) {
+    cloudNote = "Refresh failed. " + err.message;
+  } finally {
+    cloudBusy = false;
+    renderCloud(cloudBundle);
+  }
+}
+function renderCloudTools(providers) {
+  return h("div", {},
+    h("div", {class:"cloud-tools"},
+      h("button", {class:"btn-sm", disabled:cloudBusy, onclick:() => refreshCloud()}, cloudBusy ? "Refreshing…" : "Refresh cloud"),
+      ...providers.map(p => h("span", {class:"meta"},
+        p.provider === "kiro" ? "Kiro" : h("button", {class:"btn-sm", disabled:cloudBusy, onclick:() => refreshCloud(p.provider)}, "Read " + p.provider),
+        " ", p.error || (p.web_read_at ? fmtLocal(p.web_read_at) : p.provider === "kiro" ? fmtLocal(cloudBundle.collected_at) : "unverified")))),
+    h("div", {class:"meta", role:"status"}, cloudNote));
 }
 function renderMachines(data) {
   const sec = $("#tab-machines");
@@ -1210,13 +1450,14 @@ function renderPrices(data) {
 }
 
 /* -------------------------------------------------------------------- boot */
-const RENDER = { projects: renderProjects, agents: renderAgents, cloud: renderCloud, machines: renderMachines, quotas: renderQuotas, usage: renderUsage, "free-tokens": renderFree, prices: renderPrices };
+const RENDER = { projects: renderProjects, cloud: renderCloud, machines: renderMachines, quotas: renderQuotas, usage: renderUsage, "free-tokens": renderFree, prices: renderPrices };
 async function load() {
-  // Draw each tab as soon as its own data arrives: snapshot tabs answer in milliseconds, while the
-  // Agents tab asks every herdr machine live over SSH and takes seconds.
-  if (!agentsBundle && !$("#tab-agents").childElementCount)
-    $("#tab-agents").replaceChildren(h("p", { class: "meta" }, "Asking herdr for running agents on every machine…"));
-  await Promise.all(Object.entries(RENDER).map(async ([name, fn]) => fn(await api(name))));
+  // Race the cheap preview against the live query. A late preview must never replace live rows.
+  if (!agentsBundle) api("agents/preview").then(data => {
+    if (!agentsBundle && data.live) renderAgents(data);
+  });
+  await Promise.all([refreshAgentsPanel(false),
+    ...Object.entries(RENDER).map(async ([name, fn]) => fn(await api(name)))]);
   $("#updated").textContent = "Updated " + new Date().toLocaleTimeString() + " · auto-refresh every 30 s";
 }
 document.querySelectorAll("nav [data-tab]").forEach(b => b.addEventListener("click", () => {
@@ -1234,12 +1475,13 @@ $("#refresh").addEventListener("click", async () => {
   btn.textContent = "Refreshing…";
   $("#updated").textContent = collector ? `Refreshing ${collector}…` : "Refreshing…";
   try {
+    if (collector === "cloud") { await Promise.all([refreshCloud(), refreshAgentsPanel(false)]); return; }
     const tasks = [load()];
     if (collector) tasks.push(fetch(`/api/refresh?what=${encodeURIComponent(collector)}`, { method: "POST" }));
     await Promise.all(tasks);
   } finally {
     setTimeout(() => { btn.disabled = false; btn.textContent = "Refresh"; }, 1500);
-    if (collector) setTimeout(load, 8000);
+    if (collector && collector !== "cloud") setTimeout(load, 8000);
   }
 });
 $("#theme").addEventListener("click", () => {

@@ -19,6 +19,7 @@ def _epoch(iso):
 
 def collect_machines():
     data = machines.collect_all()
+    data["collected_at"] = datetime.now(timezone.utc).isoformat()
     write_json(STATE_DIR / "machines.json", data)
     return data
 

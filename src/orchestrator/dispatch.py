@@ -30,10 +30,11 @@ def now():
 
 
 @contextmanager
-def lock():
+def lock(directory=None):
     """OS-released lock for this coordinator's state directory, including after a crash."""
-    RUNS_DIR.mkdir(parents=True, exist_ok=True)
-    with (RUNS_DIR / ".lock").open("a+b") as handle:
+    directory = directory or RUNS_DIR
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / ".lock").open("a+b") as handle:
         handle.seek(0, 2)
         if not handle.tell():
             handle.write(b"0")

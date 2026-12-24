@@ -61,12 +61,19 @@ def test_no_quota_is_invented(screen):
 def fake_reader(monkeypatch, screen=CLAUDE, fail=None):
     calls = []
 
+    workspaces = []
+
     def herdr(machine, *args, **kwargs):
         calls.append((machine, args))
-        if args[:2] == ("workspace", "create"):
-            return True, {"result": {"workspace": {"workspace_id": "own"}, "root_pane": {"pane_id": "own:p1"}}}, None
         if fail == args[:2]:
             return False, None, "test failure"
+        if args[:2] == ("workspace", "list"):
+            return True, {"result": {"workspaces": workspaces}}, None
+        if args[:2] == ("workspace", "create"):
+            workspaces.append({"workspace_id": "shared", "label": args[args.index("--label") + 1]})
+            return True, {"result": {"workspace": workspaces[-1]}}, None
+        if args[:2] == ("tab", "create"):
+            return True, {"result": {"tab": {"tab_id": "own"}, "root_pane": {"pane_id": "own:p1"}}}, None
         if args[:2] == ("agent", "read"):
             return True, {"result": {"text": screen}}, None
         return True, {}, None
@@ -77,21 +84,21 @@ def fake_reader(monkeypatch, screen=CLAUDE, fail=None):
     return calls
 
 
-def test_reader_uses_only_catalog_command_and_cleans_up_own_workspace(monkeypatch):
+def test_reader_uses_only_catalog_command_and_cleans_up_own_tab(monkeypatch):
     calls = fake_reader(monkeypatch)
     result = quota_screens.read_quota("claude")
     assert result["error"] is None and result["accounts"][0]["source"] == "claude-screen"
     assert [args for _, args in calls if args[:2] == ("agent", "prompt")] == [("agent", "prompt", "quota-reader", "/usage")]
-    assert calls[-1] == (None, ("workspace", "close", "own"))
+    assert calls[-1] == (None, ("tab", "close", "own"))
     assert not any(args[:2] == ("agent", "list") for _, args in calls)
 
 
-@pytest.mark.parametrize("failure", [("agent", "prompt"), ("agent", "read"), ("workspace", "close")])
+@pytest.mark.parametrize("failure", [("agent", "prompt"), ("agent", "read"), ("tab", "close")])
 def test_cleanup_on_failure_and_cleanup_error_is_visible(monkeypatch, failure):
     calls = fake_reader(monkeypatch, fail=failure)
     result = quota_screens.read_quota("claude")
     assert "test failure" in result["error"]
-    assert calls[-1][1] == ("workspace", "close", "own")
+    assert calls[-1][1] == ("tab", "close", "own")
 
 
 def test_startup_login_is_not_answered(monkeypatch):
@@ -100,14 +107,14 @@ def test_startup_login_is_not_answered(monkeypatch):
     result = quota_screens.read_quota("claude")
     assert result["error"] == "login required" and not result["accounts"]
     assert not any(args[:2] == ("agent", "prompt") for _, args in calls)
-    assert calls[-1][1] == ("workspace", "close", "own")
+    assert calls[-1][1] == ("tab", "close", "own")
 
 
-def test_timeout_is_not_success_and_closes_workspace(monkeypatch):
+def test_timeout_is_not_success_and_closes_tab(monkeypatch):
     calls = fake_reader(monkeypatch, screen="No quotas for API authentication")
     result = quota_screens.read_quota("claude", timeout=0)
     assert not result["accounts"] and "no readable quota windows" in result["error"]
-    assert calls[-1][1] == ("workspace", "close", "own")
+    assert calls[-1][1] == ("tab", "close", "own")
 
 
 def test_custom_account_and_remote_machine(monkeypatch):
@@ -115,8 +122,10 @@ def test_custom_account_and_remote_machine(monkeypatch):
     account = Account("work", "claude", home="/home/me/.claude-work", plan="team")
     result = quota_screens.read_quota("claude", account, machine="devbox", cwd="/home/me/repo")
     assert all(machine == "devbox" for machine, _ in calls)
-    assert "CLAUDE_CONFIG_DIR=/home/me/.claude-work" in calls[0][1]
-    assert "/home/me/repo" in calls[0][1]
+    tab = next(args for _, args in calls if args[:2] == ("tab", "create"))
+    assert "CLAUDE_CONFIG_DIR=/home/me/.claude-work" in tab
+    assert "/home/me/repo" in tab and "claude-work" in tab
+    assert "--env" not in calls[1][1]
     assert result["accounts"][0]["aao_account"] == "work"
     assert result["accounts"][0]["account"] == "work"
 
@@ -152,3 +161,22 @@ def test_collector_screen_opt_out(monkeypatch):
     monkeypatch.setattr("orchestrator.config.Settings", lambda: Settings(env={"AAO_QUOTA_SCREEN_AGENTS": "none"}))
     monkeypatch.setattr(quota_screens, "read_quota", lambda *a: pytest.fail("must not launch"))
     assert quotas.collect_screen_accounts([], {}) == []
+
+
+def test_quota_workspace_reused_and_account_tabs_isolated(monkeypatch):
+    calls = fake_reader(monkeypatch)
+    for account in (None, Account("work", "claude", home="/work"), None):
+        assert not quota_screens.read_quota("claude", account)["error"]
+    created = [a for _, a in calls if a[:2] == ("workspace", "create")]
+    assert created == [("workspace", "create", "--no-focus", "--label", "aao-quotas")]
+    tabs = [a for _, a in calls if a[:2] == ("tab", "create")]
+    assert all(a[2:5] == ("--workspace", "shared", "--no-focus") for a in tabs)
+    assert [a[6] for a in tabs] == ["claude-default", "claude-work", "claude-default"]
+    assert all(a[:2] != ("workspace", "close") for _, a in calls)
+
+
+@pytest.mark.parametrize("failure", [("workspace", "list"), ("workspace", "create"), ("tab", "create")])
+def test_setup_failure_does_not_touch_existing_tabs(monkeypatch, failure):
+    calls = fake_reader(monkeypatch, fail=failure)
+    assert quota_screens.read_quota("claude")["error"] == "test failure"
+    assert calls[-1][1][:2] == failure

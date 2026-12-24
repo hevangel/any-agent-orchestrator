@@ -141,9 +141,11 @@ SCRIPT = r"""async page => {
       const label = el.querySelector(r.rowLabel) || a;
       const copy = label.cloneNode(true);
       copy.querySelectorAll(r.rowMeta).forEach(e => e.remove());
-      const status = glyphless((el.querySelector(r.rowStatus) || {}).textContent);
+      const meta = [...label.querySelectorAll(r.rowMeta)].map(e => glyphless(e.textContent)).filter(Boolean);
+      const status = glyphless((el.querySelector(r.rowStatus) || {}).textContent)
+        || (meta.length > 1 && /^Cloud(?: ·|$)/.test(meta.at(-1)) ? meta[0] : '');
       // detail, e.g. "Cloud \u00B7 Merged \u00B7 2 pull requests" or "sidonia \u00B7 Connected"
-      const detail = [...label.querySelectorAll(r.rowMeta)].map(e => glyphless(e.textContent)).filter(t => t && t !== status).join(' \u00B7 ');
+      const detail = meta.filter(t => t && t !== status).join(' \u00B7 ');
       const pr = el.querySelector(r.rowPr);
       const envGlyph = el.querySelector('[data-env-glyph]');  // cloud | bridge (Remote Control machine)
       cur.items.push({ id: key.slice(colon + 1), type: key.slice(0, colon), title: glyphless(copy.textContent),
@@ -440,13 +442,16 @@ def _recipe(target):
     return RECIPES[target]
 
 
-def run(target, op, timeout_s=120, **args):
+def run(target, op, timeout_s=120, *, background=False, settings=None, **args):
     """Run one chat-list operation in the target's already open session (see web.open_target)."""
     recipe = _recipe(target)
     payload = {"recipe": recipe, "op": op, "loginUrl": web.LOGIN_URL, **args}
     script = {"chatgpt": web_chats_chatgpt.SCRIPT, "grok": web_chats_grok.SCRIPT,
               "gemini": web_chats_gemini.SCRIPT}.get(recipe.get("engine"), SCRIPT)
-    return web.run_script(target, script.replace("__CFG__", json.dumps(payload)), timeout_s)
+    script = script.replace("__CFG__", json.dumps(payload))
+    if background:
+        return web.background_script(target, script, timeout_s, settings=settings)
+    return web.run_script(target, script, timeout_s)
 
 
 def resolve(target, chat):

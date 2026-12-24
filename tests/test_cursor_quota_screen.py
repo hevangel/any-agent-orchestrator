@@ -94,8 +94,10 @@ def test_reader_presses_enter_again_when_the_menu_swallowed_it(monkeypatch):
 
     def herdr(machine, *args, **kwargs):
         calls.append(args)
-        if args[:2] == ("workspace", "create"):
-            return True, {"result": {"workspace": {"workspace_id": "own"}, "root_pane": {"pane_id": "own:p1"}}}, None
+        if args[:2] == ("workspace", "list"):
+            return True, {"result": {"workspaces": [{"label": "aao-quotas", "workspace_id": "shared"}]}}, None
+        if args[:2] == ("tab", "create"):
+            return True, {"result": {"tab": {"tab_id": "own"}, "root_pane": {"pane_id": "own:p1"}}}, None
         if args[:2] == ("agent", "send-keys"):
             screens["text"] = SCREEN
         if args[:2] == ("agent", "read"):
@@ -118,8 +120,10 @@ def test_reader_resubmits_at_most_twice(monkeypatch):
 
     def herdr(machine, *args, **kwargs):
         calls.append(args)
-        if args[:2] == ("workspace", "create"):
-            return True, {"result": {"workspace": {"workspace_id": "own"}, "root_pane": {"pane_id": "own:p1"}}}, None
+        if args[:2] == ("workspace", "list"):
+            return True, {"result": {"workspaces": [{"label": "aao-quotas", "workspace_id": "shared"}]}}, None
+        if args[:2] == ("tab", "create"):
+            return True, {"result": {"tab": {"tab_id": "own"}, "root_pane": {"pane_id": "own:p1"}}}, None
         if args[:2] == ("agent", "read"):
             return True, {"result": {"text": UNSENT}}, None
         return True, {}, None
@@ -132,4 +136,4 @@ def test_reader_resubmits_at_most_twice(monkeypatch):
     result = quota_screens.read_quota("cursor", timeout=60)
     assert not result["accounts"] and "no readable quota windows" in result["error"]
     assert sum(a[:2] == ("agent", "send-keys") for a in calls) == quota_screens.MAX_RESUBMITS
-    assert calls[-1] == ("workspace", "close", "own")
+    assert calls[-1] == ("tab", "close", "own")
