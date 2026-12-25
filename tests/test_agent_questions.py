@@ -47,3 +47,65 @@ def test_cloud_validation():
             qa.validate(questions, answers)
     with pytest.raises(ValueError):
         qa.validate([{"manual": True, "free": True}], ["no"])
+
+
+def test_auto_approve_matching():
+    cmd_q = {"prompt": "Do you want to run this command?\npytest -q", "options": ["Yes", "Yes, and don't ask again", "No"], "total": 1}
+    assert qa.is_run_command_prompt(cmd_q)
+    assert qa.yes_option_index(cmd_q) == 0
+
+    allow_q = {"prompt": "Run this command?\nls -la", "options": ["No", "Yes, allow once"], "total": 1}
+    assert qa.is_run_command_prompt(allow_q)
+    assert qa.yes_option_index(allow_q) == 1
+
+    # Never auto-approve "always" / "don't ask again" when there is no plain Yes
+    always_only = {"prompt": "Do you want to run this command?\nrm a", "options": ["Yes, always allow", "No"], "total": 1}
+    assert qa.is_run_command_prompt(always_only)
+    assert qa.yes_option_index(always_only) is None
+
+    # Reject non-command, secret, trust, multi-question, manual, and multi-select prompts
+    assert not qa.is_run_command_prompt({"prompt": "Which framework?", "options": ["Yes", "No"], "total": 1})
+    assert not qa.is_run_command_prompt({"prompt": "Enter password to run this command?", "options": ["Yes", "No"], "total": 1})
+    assert not qa.is_run_command_prompt({"prompt": "Trust this folder? Do you want to run this command?", "options": ["Yes", "No"], "total": 1})
+    assert not qa.is_run_command_prompt({**cmd_q, "total": 2})
+    assert not qa.is_run_command_prompt({**cmd_q, "manual": True})
+    assert not qa.is_run_command_prompt({**cmd_q, "multiple": True})
+
+
+def test_auto_approve_prefs_and_tick(tmp_path, monkeypatch):
+    monkeypatch.setattr(qa, "PREFS_FILE", tmp_path / "agent_prefs.json")
+    assert not qa.is_auto_approve("agent-a", "local")
+    qa.set_auto_approve("agent-a", "local", True)
+    assert qa.is_auto_approve("agent-a", "local")
+    assert not qa.is_auto_approve("agent-b", "local")
+
+    screen = {"text": "Do you want to run this command?\npytest -q\n> 1. Yes\n  2. No\nEnter to select", "cursor": 0}
+    sent = []
+
+    def fake_read(*args, **kwargs):
+        return {"ok": True, "text": screen["text"]}
+
+    def fake_key(machine, target, key):
+        sent.append((machine, target, key))
+
+    monkeypatch.setattr(fleet, "read_agent_log", fake_read)
+    monkeypatch.setattr(qa, "_key", fake_key)
+
+    res = qa.tick_auto_approve()
+    assert len(res) == 1 and res[0]["ok"] and res[0]["approved"] == 1
+    assert sent == [("local", "agent-a", "enter")]
+
+    qa.set_auto_approve("agent-a", "local", False)
+    assert not qa.is_auto_approve("agent-a", "local")
+    assert qa.tick_auto_approve() == []
+
+
+def test_auto_approve_skips_non_command_question(monkeypatch):
+    sent = []
+    monkeypatch.setattr(fleet, "read_agent_log", lambda *a, **k: {
+        "ok": True, "text": "Which color do you prefer?\n> 1. Yes\n  2. No\nEnter to select"
+    })
+    monkeypatch.setattr(qa, "_key", lambda m, t, k: sent.append(k))
+    res = qa.auto_approve_once("agent-x", "local")
+    assert res["ok"] and res["approved"] == 0
+    assert sent == []

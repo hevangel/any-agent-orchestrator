@@ -298,6 +298,31 @@ def render_machines_renderables(data):
     return [render_machines_text(data)]
 
 
+def _quota_left_text(left, label):
+    if left is None:
+        return Text(label)
+    if left <= 0:
+        return Text(label, style="bold white on #d03b3b")
+    if left < 10:
+        return Text(label, style="bold #0b0b0b on #eb6834")
+    if left < 25:
+        return Text(label, style="bold #0b0b0b on #fab219")
+    return Text(label)
+
+
+def _quota_left_markup(left, label):
+    esc = escape(label)
+    if left is None:
+        return esc
+    if left <= 0:
+        return f"[bold white on #d03b3b] {esc} [/]"
+    if left < 10:
+        return f"[bold #0b0b0b on #eb6834] {esc} [/]"
+    if left < 25:
+        return f"[bold #0b0b0b on #fab219] {esc} [/]"
+    return esc
+
+
 def render_quotas_renderables(data):
     if not data or data.get("missing"):
         return [Text.from_markup("[dim]No quota snapshot yet. Run: uv run aao collect quotas[/]")]
@@ -338,7 +363,7 @@ def render_quotas_renderables(data):
                 str(a.get("plan") or "—"),
                 f"{w.get('scope') + ' · ' if w.get('scope') else ''}{w.get('name') or ''}",
                 ("~" if w.get("reset_estimated") else "") + _countdown(w.get("resets_at")),
-                left_s,
+                _quota_left_text(left, f" {left_s} ") if left is not None and left < 25 else Text(left_s),
                 val_s,
             )
 
@@ -353,7 +378,9 @@ def render_quotas_renderables(data):
             label = f"{w['scope']} · {w['name']}" if w.get("scope") else str(w.get("name") or "")
             reported = w.get("reset_text") or (f"resets in {_countdown(w.get('resets_at'))}" if w.get("resets_at") else "no reset")
             warn = " [red]⚠ runs out before reset[/]" if w.get("runs_out_before_reset") else ""
-            lines.append(f"  {escape(label):32} {_bar(w.get('used_pct'))}  [dim]{escape(str(reported))}[/]{warn}")
+            left_pct = w.get("remaining_pct")
+            left_tag = f"  {_quota_left_markup(left_pct, f'{left_pct}% left')}" if left_pct is not None else ""
+            lines.append(f"  {escape(label):32} {_bar(w.get('used_pct'))}{left_tag}  [dim]{escape(str(reported))}[/]{warn}")
         if a.get("balance"):
             bal = ", ".join(b.get("label") or f"{b.get('amount')} {b.get('currency')}" for b in a["balance"])
             lines.append(f"  [dim]Balance: {escape(bal)}[/]")
@@ -566,10 +593,31 @@ class AgentControlModal(_ModalBase):
             with Horizontal(classes="modal-row"):
                 yield Button("Log / questions", id="c-read")
                 yield Button("Answer", id="c-answer")
+                yield Button("Auto Yes: off", id="c-auto")
                 yield Button("Send prompt", variant="primary", id="c-send")
                 yield Button("Stop", id="c-stop")
                 yield Button("Kill", variant="error", id="c-kill")
                 yield Button("Close", id="c-close")
+
+    def on_mount(self) -> None:
+        self._sync_auto_button()
+
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id == "c-target":
+            self._sync_auto_button()
+
+    def _sync_auto_button(self) -> None:
+        from orchestrator import agent_questions
+
+        btn = self.query_one("#c-auto", Button)
+        m, t, _ = self._selected()
+        if not t:
+            btn.label = "Auto Yes: off"
+            btn.disabled = True
+            return
+        btn.disabled = False
+        on = agent_questions.is_auto_approve(t, m)
+        btn.label = f"Auto Yes: {'ON' if on else 'off'}"
 
     def _selected(self):
         val = self.query_one("#c-target", Select).value
@@ -614,6 +662,19 @@ class AgentControlModal(_ModalBase):
             result = agent_questions.answer(t, m, res["revision"], answers)
             self.question_set = None, None, {}
             msg.update(Text("Submitted." if result.get("ok") else result.get("error") or "Failed"))
+        elif bid == "c-auto":
+            from orchestrator import agent_questions
+
+            want = not agent_questions.is_auto_approve(t, m)
+            agent_questions.set_auto_approve(t, m, want)
+            self._sync_auto_button()
+            msg = self.query_one("#c-msg", Static)
+            if want:
+                checked = agent_questions.auto_approve_once(t, m)
+                extra = f" Auto-clicked {checked['option']!r}." if checked.get("approved") else ""
+                msg.update(f"Auto-approve Yes enabled for {m}:{t}.{extra}")
+            else:
+                msg.update(f"Auto-approve Yes disabled for {m}:{t}.")
         elif bid == "c-send":
             txt = self.query_one("#c-input", Input).value
             checked = self.query_one("#c-multi", SelectionList).selected

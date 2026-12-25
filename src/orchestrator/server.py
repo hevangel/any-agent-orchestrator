@@ -12,6 +12,7 @@ from orchestrator.state import DASHBOARD_DIR, DATA_DIR, STATE_DIR, read_json
 
 INTERVALS = {"machines": 60, "cloud": 120, "quotas": 900, "usage": 3600}
 SCHEDULE_TICK_SECONDS = 60.0
+AUTO_APPROVE_TICK_SECONDS = 15.0
 API_FILES = {
     "machines": STATE_DIR / "machines.json",
     "cloud": STATE_DIR / "cloud.json",
@@ -22,6 +23,20 @@ API_FILES = {
 }
 _status = {name: {"running": False, "last_ok": None, "last_error": None} for name in COLLECTORS}
 _locks = {name: threading.Lock() for name in COLLECTORS}
+_auto_approve_lock = threading.Lock()
+
+
+def _tick_auto_approve():
+    from orchestrator import agent_questions
+
+    if not _auto_approve_lock.acquire(blocking=False):
+        return
+    try:
+        agent_questions.tick_auto_approve()
+    except Exception:
+        pass
+    finally:
+        _auto_approve_lock.release()
 
 
 def run_collector(name, *, blocking=False):
@@ -40,10 +55,11 @@ def run_collector(name, *, blocking=False):
 
 
 def _scheduler(intervals):
-    from orchestrator import fleet
+    from orchestrator import agent_questions, fleet
 
     due = {name: 0.0 for name in intervals}
     next_sched = 0.0
+    next_auto = 0.0
     while True:
         now = time.time()
         for name, interval in intervals.items():
@@ -56,6 +72,9 @@ def _scheduler(intervals):
                 fleet.tick_schedules()
             except Exception:
                 pass
+        if now >= next_auto:
+            next_auto = now + AUTO_APPROVE_TICK_SECONDS
+            threading.Thread(target=_tick_auto_approve, daemon=True).start()
         time.sleep(5)
 
 
@@ -78,7 +97,7 @@ def projects_payload():
 
 def agents_preview(cached=None):
     """Read the last complete fleet without starting subprocesses or waiting for SSH."""
-    from orchestrator import fleet
+    from orchestrator import agent_questions, fleet
 
     snapshot = read_json(API_FILES["machines"]) or {}
     live, options = cached or (None, None)
@@ -91,7 +110,8 @@ def agents_preview(cached=None):
             if label:
                 agents.extend({**a, "machine": label} for a in (machine.get("herdr") or {}).get("agents") or [])
         live = {"agents": agents, "collected_at": snapshot.get("collected_at")}
-    return {"live": live, "options": options, "preview": True, "schedules": fleet.load_schedules()}
+    return {"live": live, "options": options, "preview": True,
+            "schedules": fleet.load_schedules(), "auto_approve": agent_questions.list_auto_approve()}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -122,7 +142,7 @@ class Handler(SimpleHTTPRequestHandler):
             return {}
 
     def do_GET(self):
-        from orchestrator import fleet
+        from orchestrator import agent_questions, fleet
 
         url = urlparse(self.path)
         if url.path.startswith("/api/"):
@@ -134,6 +154,8 @@ class Handler(SimpleHTTPRequestHandler):
             if name == "agents/preview":
                 return self._json(agents_preview(getattr(self.server, "last_agents", None)))
             if name == "agents":
+                from orchestrator import agent_questions
+
                 machine = (parse_qs(url.query).get("machine") or [None])[0]
                 live = fleet.list_agents(machine=machine)
                 options = fleet.launch_options()
@@ -143,6 +165,7 @@ class Handler(SimpleHTTPRequestHandler):
                     "live": live,
                     "options": options,
                     "schedules": fleet.load_schedules(),
+                    "auto_approve": agent_questions.list_auto_approve(),
                 })
             if name == "schedules":
                 return self._json({"schedules": fleet.load_schedules()})
@@ -155,7 +178,7 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
-        from orchestrator import fleet
+        from orchestrator import agent_questions, fleet
 
         url = urlparse(self.path)
         if url.path == "/api/refresh":
@@ -189,8 +212,21 @@ class Handler(SimpleHTTPRequestHandler):
                 if not target:
                     raise ValueError("Select an agent")
                 if url.path.endswith("/questions"):
-                    return self._json(agent_questions.inspect(target, machine))
+                    res = agent_questions.inspect(target, machine)
+                    res["auto_approve"] = agent_questions.is_auto_approve(target, machine)
+                    return self._json(res)
                 return self._json(agent_questions.answer(target, machine, body.get("revision"), body.get("answers")))
+            if url.path == "/api/agents/auto-approve":
+                from orchestrator import agent_questions
+
+                machine, target = body.get("machine") or "local", body.get("target") or ""
+                if not target:
+                    raise ValueError("Select an agent")
+                enabled = bool(body.get("enabled"))
+                res = agent_questions.set_auto_approve(target, machine, enabled)
+                if enabled:
+                    threading.Thread(target=agent_questions.auto_approve_once, args=(target, machine), daemon=True).start()
+                return self._json(res)
             if url.path == "/api/agents/read":
                 return self._json(fleet.read_agent_log(
                     body.get("target") or "",

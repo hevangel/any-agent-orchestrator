@@ -7,11 +7,32 @@ import threading
 import time
 
 from orchestrator import drivers
+from orchestrator.state import STATE_DIR, read_json, write_json
+
+PREFS_FILE = STATE_DIR / "agent_prefs.json"
+PREFS_SCHEMA = "aao-agent-prefs-v1"
+_PREFS_LOCK = threading.Lock()
+_CLOUD_CHECK_INTERVAL = 60.0
+_LAST_CLOUD_CHECK = {}
 
 _MENU = re.compile(r"^\s*([>❯›●▶])?\s*(\d+)[.)]\s+(.+?)\s*$")
 _COUNTER = re.compile(r"\b(?:Question\s+)?(\d+)\s+of\s+(\d+)\b", re.I)
 _SECRET = re.compile(r"(?:enter|type|provide|paste)\b.{0,55}\b(?:password|api key|token|secret|otp|verification code)|"
                      r"sign in to|log in to|trust this (?:folder|workspace)|two.factor authentication", re.I)
+_RUN_CMD_PROMPT = re.compile(
+    r"\bdo\s+you\s+want\s+to\s+run\s+this\s+command\b"
+    r"|\brun\s+this\s+command\s*\?"
+    r"|\ballow\s+this\s+command\s*\?"
+    r"|\bapprove\s+this\s+command\s*\?"
+    r"|\bexecute\s+this\s+command\s*\?",
+    re.I,
+)
+_YES_OPTION = re.compile(
+    r"^(?:yes|y|allow|approve|run(?:\s+(?:this\s+)?command)?|allow\s+once|"
+    r"yes,?\s+(?:run|allow|proceed)(?:\s+(?:this\s+)?command)?(?:\s+once)?)[.!]?$",
+    re.I,
+)
+_REJECT_OPTION = re.compile(r"\b(?:always|don['’]?t\s+ask|never|remember|for\s+all|session)\b", re.I)
 # Serialize navigation on a single terminal without blocking unrelated cloud logs.
 _LOCKS = [threading.Lock() for _ in range(64)]
 
@@ -196,3 +217,120 @@ def answer(target, machine, token, answers):
             return {"ok": True, "submitted": len(questions)}
     except Exception as exc:
         return {"ok": False, "error": str(exc), "submitted": submitted}
+
+
+# ------------------------------------------------------------- auto-approve command prompts
+
+def pref_key(machine, target):
+    return f"{machine or 'local'}:{target}"
+
+
+def _load_prefs():
+    data = read_json(PREFS_FILE)
+    if not isinstance(data, dict):
+        return {"schema": PREFS_SCHEMA, "auto_approve": {}}
+    auto = data.get("auto_approve")
+    if not isinstance(auto, dict):
+        auto = {}
+    return {"schema": PREFS_SCHEMA, "auto_approve": {str(k): bool(v) for k, v in auto.items()}}
+
+
+def list_auto_approve():
+    with _PREFS_LOCK:
+        return dict(_load_prefs()["auto_approve"])
+
+
+def is_auto_approve(target, machine="local"):
+    return bool(list_auto_approve().get(pref_key(machine, target), False))
+
+
+def set_auto_approve(target, machine, enabled):
+    key = pref_key(machine, target)
+    with _PREFS_LOCK:
+        data = _load_prefs()
+        if enabled:
+            data["auto_approve"][key] = True
+        else:
+            data["auto_approve"].pop(key, None)
+        write_json(PREFS_FILE, data)
+    return {"ok": True, "machine": machine or "local", "target": target, "key": key, "enabled": bool(enabled)}
+
+
+def is_run_command_prompt(question):
+    """True only for a single, non-manual, non-secret confirmation asking to run a command."""
+    if not isinstance(question, dict):
+        return False
+    if question.get("manual") or question.get("multiple"):
+        return False
+    if int(question.get("total") or 1) != 1:
+        return False
+    options = question.get("options") or []
+    prompt = question.get("prompt") or ""
+    if not options or _SECRET.search(prompt):
+        return False
+    return bool(_RUN_CMD_PROMPT.search(prompt))
+
+
+def yes_option_index(question):
+    """Return the index of a plain single-run Yes/Allow/Approve/Run option, or None."""
+    options = question.get("options") or []
+    for idx, raw in enumerate(options):
+        label = (raw or "").strip()
+        if not label or _REJECT_OPTION.search(label):
+            continue
+        if _YES_OPTION.match(label):
+            return idx
+    return None
+
+
+def auto_approve_once(target, machine="local"):
+    """Inspect one agent and click Yes only if it is asking to run a command."""
+    res = inspect(target, machine)
+    if not res.get("ok"):
+        return {"ok": False, "approved": 0, "machine": machine or "local", "target": target,
+                "error": res.get("error") or "Unable to inspect agent"}
+    questions = res.get("questions") or []
+    if len(questions) != 1:
+        return {"ok": True, "approved": 0, "machine": machine or "local", "target": target,
+                "reason": "no single question open"}
+    q = questions[0]
+    if not is_run_command_prompt(q):
+        return {"ok": True, "approved": 0, "machine": machine or "local", "target": target,
+                "reason": "question is not a run-command confirmation"}
+    idx = yes_option_index(q)
+    if idx is None:
+        return {"ok": True, "approved": 0, "machine": machine or "local", "target": target,
+                "reason": "no single-run Yes option found"}
+    ans = answer(target, machine, res.get("revision"), [idx])
+    return {
+        "ok": bool(ans.get("ok")),
+        "approved": 1 if ans.get("ok") else 0,
+        "machine": machine or "local",
+        "target": target,
+        "option": q["options"][idx],
+        "prompt": q.get("prompt", ""),
+        **({"error": ans.get("error")} if not ans.get("ok") else {}),
+    }
+
+
+def tick_auto_approve():
+    """Check every agent with auto-approve enabled. Cloud targets are rate-limited."""
+    enabled = [k for k, v in list_auto_approve().items() if v]
+    if not enabled:
+        return []
+    now = time.monotonic()
+    results = []
+    for key in enabled:
+        machine, sep, target = key.partition(":")
+        if not sep or not target:
+            continue
+        if machine == "cloud":
+            last = _LAST_CLOUD_CHECK.get(key, 0.0)
+            if now - last < _CLOUD_CHECK_INTERVAL:
+                continue
+            _LAST_CLOUD_CHECK[key] = now
+        try:
+            results.append(auto_approve_once(target, machine))
+        except Exception as exc:
+            results.append({"ok": False, "approved": 0, "machine": machine, "target": target, "error": str(exc)})
+    return results

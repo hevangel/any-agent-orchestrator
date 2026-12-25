@@ -57,7 +57,7 @@ def cmd_collect(args):
                     print(f"  {a['provider']:10} {a.get('plan') or '':10} [{a['source']}]")
                     for w in a["windows"]:
                         print(f"  {'':10} {(w['scope'] + ' ') if w.get('scope') else ''}{w['name']:14} "
-                              f"{w['remaining_pct']}% left  {_reset_label(w)}")
+                              f"{_quota_pct_text(w['remaining_pct'])}  {_reset_label(w)}")
                 for tool, err in data["errors"].items():
                     print(f"  ! {tool}: {err}")
             elif name == "usage":
@@ -87,9 +87,36 @@ def cmd_agents(args):
 
         if args.op == "questions":
             result = agent_questions.inspect(args.target, args.machine)
+            result["auto_approve"] = agent_questions.is_auto_approve(args.target, args.machine)
         else:
             result = agent_questions.answer(args.target, args.machine, args.revision, args.answers)
         print(json.dumps(result, indent=2))
+        return 0 if result.get("ok") else 1
+    if args.op == "auto-approve":
+        from orchestrator import agent_questions
+
+        if args.on or args.off:
+            result = agent_questions.set_auto_approve(args.target, args.machine, bool(args.on))
+            if args.on and args.check:
+                result["check"] = agent_questions.auto_approve_once(args.target, args.machine)
+        elif args.check:
+            result = agent_questions.auto_approve_once(args.target, args.machine)
+        else:
+            enabled = agent_questions.is_auto_approve(args.target, args.machine)
+            result = {"ok": True, "machine": args.machine or "local", "target": args.target, "enabled": enabled}
+        if args.json:
+            print(json.dumps(result, indent=2))
+            return 0 if result.get("ok") else 1
+        if args.check and not (args.on or args.off):
+            if result.get("approved"):
+                print(f"auto-approved {args.machine}:{args.target} ({result.get('option')})")
+            elif result.get("ok"):
+                print(f"no action for {args.machine}:{args.target}: {result.get('reason')}")
+            else:
+                print(f"error: {result.get('error')}", file=sys.stderr)
+        else:
+            state = "on" if result.get("enabled") else "off"
+            print(f"auto-approve {args.machine}:{args.target}: {state}")
         return 0 if result.get("ok") else 1
     if args.op == "console":
         from orchestrator import cloud_control
@@ -108,8 +135,14 @@ def cmd_agents(args):
                 break
         return 0
     if args.op == "list":
+        from orchestrator import agent_questions
+
+        auto = agent_questions.list_auto_approve()
         res = fleet.running_agents(machine=args.machine)
         res["agents"] = fleet.sorted_agents(res["agents"], args.sort, args.desc)
+        for a in res["agents"]:
+            target = a.get("name") or a.get("pane_id") or ""
+            a["auto_approve"] = bool(auto.get(agent_questions.pref_key(a.get("machine"), target), False))
         if args.json:
             print(json.dumps(res, indent=2))
             return 0
@@ -117,11 +150,13 @@ def cmd_agents(args):
             status = a.get("status") or ""
             name = a.get("session") or a.get("name") or a.get("pane_id") or "-"
             extra = f"  {a['name']}  {a.get('url') or ''}" if a["machine"] == "cloud" else ""
+            auto_tag = "  [auto]" if a.get("auto_approve") else ""
             cells = {"status": f"{status:12}", "machine": f"{a['machine']:12}", "name": f"{name:20}",
                      "agent": f"{a.get('agent') or '-':12}", "cwd": a.get("cwd") or "", "title": a.get("title") or ""}
             print(" ".join(value for key, value in cells.items() if key not in args.hide)
                   + ("" if "status" in args.hide else "  " + (a.get("limit_reset") or ""))
-                  + ("" if "name" in args.hide else extra))
+                  + ("" if "name" in args.hide else extra)
+                  + auto_tag)
         for m, err in res["errors"].items():
             print(f"! {m}: {err}", file=sys.stderr)
         return 0
@@ -475,6 +510,19 @@ def _web_quota(args):
     if row.get("error"):
         print(row["error"], file=sys.stderr)
     return 0 if row["status"] == "live" else 1
+
+
+def _quota_pct_text(pct):
+    text = f"{pct}% left"
+    if pct is None or not sys.stdout.isatty() or os.environ.get("NO_COLOR"):
+        return text
+    if pct <= 0:
+        return f"\033[1;38;2;255;255;255;48;2;208;59;59m {text} \033[0m"
+    if pct < 10:
+        return f"\033[1;38;2;11;11;11;48;2;235;104;52m {text} \033[0m"
+    if pct < 25:
+        return f"\033[1;38;2;11;11;11;48;2;250;178;25m {text} \033[0m"
+    return text
 
 
 def _reset_label(window):
@@ -1982,6 +2030,14 @@ def main(argv=None):
         if command == "answer":
             o.add_argument("--revision", required=True, help="revision from agents questions")
             o.add_argument("--answers", required=True, type=json.loads, help="JSON array of zero-based choice indexes or text")
+    o = ops.add_parser("auto-approve", parents=[json_flag],
+                       help="toggle or run auto-click Yes for 'do you want to run this command?' prompts")
+    o.add_argument("target", help="agent name, pane or provider:session-id")
+    o.add_argument("--machine", default="local")
+    g = o.add_mutually_exclusive_group()
+    g.add_argument("--on", action="store_true", help="enable auto-approve Yes for this agent")
+    g.add_argument("--off", action="store_true", help="disable auto-approve Yes for this agent")
+    o.add_argument("--check", action="store_true", help="immediately check once and click Yes if prompted to run a command")
     o = ops.add_parser("console", help="read and send to an existing cloud session")
     o.add_argument("target", help="provider:session-id")
     o = ops.add_parser("open-cloud", help="open a cloud session in herdr workspace aao-cloud-agents",

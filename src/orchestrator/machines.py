@@ -307,7 +307,7 @@ def refresh_antigravity_cloud():
         # Remote Control machine IDs begin with rc~. Only UUIDs identify hosted conversations.
         if web_antigravity.CONVERSATION.fullmatch(key):
             url = web_antigravity._conversation_url("c/" + key)
-            tasks[key] = _task("antigravity", key, row.get("title"), "unknown", url, repo=row.get("repo"))
+            tasks[key] = _task("antigravity", key, row.get("title"), row.get("state") or "unknown", url, repo=row.get("repo"))
     cloud_limits.inspect_sessions("antigravity", tasks.values())
     data = {"read_at": datetime.now(timezone.utc).isoformat(), "tasks": list(tasks.values())}
     write_json(STATE_DIR / ANTIGRAVITY_CLOUD_FILE, data)

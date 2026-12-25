@@ -110,17 +110,26 @@ DOWNLOAD_SCRIPT = r"""async page => {
     const root = page.locator('declared-route-island-page');
     await root.waitFor({ timeout: 30000 });
     await page.waitForTimeout(2000);
-    await root.evaluate(async (el, targetCount) => {
+    await root.evaluate(async (el, spec) => {
       const scroller = [...el.querySelectorAll('*')].find(
         e => e.scrollHeight > e.clientHeight + 20 && /(scroll|auto)/.test(getComputedStyle(e).overflowY)
       ) || el.closest('bard-sidenav-content') || document.scrollingElement || el;
+      const ready = () => {
+        const btns = [...el.querySelectorAll('button[aria-label^="Preview or open"]')];
+        if (spec.downloadAll) return spec.limit ? btns.length >= spec.limit : false;
+        const titles = btns.map(b => (b.getAttribute('aria-label') || '').replace(/^Preview or open\s+/i, '').trim().toLowerCase());
+        return spec.items.every(raw => {
+          const s = String(raw).trim();
+          return /^\d+$/.test(s) ? btns.length >= Number(s) : titles.some(t => t.includes(s.toLowerCase()));
+        });
+      };
+      if (ready()) return;
       let prevCount = -1;
       let stable = 0;
       for (let i = 0; i < 40; i++) {
-        const count = el.querySelectorAll('button[aria-label^="Preview or open"]').length;
-        if (targetCount && count >= targetCount) break;
         scroller.scrollTo(0, scroller.scrollHeight);
         await new Promise(r => setTimeout(r, 900));
+        if (ready()) break;
         const nextCount = el.querySelectorAll('button[aria-label^="Preview or open"]').length;
         if (nextCount === prevCount) {
           stable++;
@@ -131,7 +140,7 @@ DOWNLOAD_SCRIPT = r"""async page => {
         prevCount = nextCount;
       }
       scroller.scrollTo(0, 0);
-    }, cfg.downloadAll && cfg.limit ? cfg.limit : null);
+    }, { downloadAll: Boolean(cfg.downloadAll), limit: cfg.limit || null, items: cfg.items || [] });
 
     const previews = root.locator('button[aria-label^="Preview or open"]');
     const total = await previews.count();

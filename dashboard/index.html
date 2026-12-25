@@ -46,12 +46,11 @@ nav button[aria-selected="true"] { color: var(--ink); border-color: var(--ink-2)
 main { max-width: 1280px; margin: 0 auto; padding: 0 16px 48px; }
 section[hidden] { display: none; }
 .meta { color: var(--muted); font-size: 12px; }
-.agent-tools { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; align-items:start }
+.agent-tools { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; align-items:start }
 .agent-tools > div { min-width:0 }
 .cloud-tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0 }
 .cloud-tools .meta { margin-right:10px }
 #running-agents td.wrap { min-width:100px; max-width:290px; overflow-wrap:anywhere }
-@media(max-width:1000px){ .agent-tools { grid-template-columns:minmax(0,1fr) } }
 .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 .host-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); }
 .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 14px 16px; min-width: 0; }
@@ -116,6 +115,10 @@ a { color: var(--s1); }
 .next-resets .what b { color: var(--ink); }
 .next-resets .line { font-size: 12px; color: var(--ink-2); margin-top: 4px; }
 .next-resets .line b { color: var(--ink); font-weight: 600; }
+.pct-badge { display: inline-block; padding: 0 5px; border-radius: 4px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pct-badge.pct-red { background: #d03b3b; color: #ffffff; }
+.pct-badge.pct-orange { background: #eb6834; color: #0b0b0b; }
+.pct-badge.pct-yellow { background: #fab219; color: #0b0b0b; }
 .raw { color: var(--muted); font-size: 11px; margin: -4px 0 6px; overflow-wrap: anywhere; }
 .links { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; margin-bottom: 6px; }
 ul.tree { list-style: none; margin: 4px 0 0; padding-left: 14px; border-left: 1px solid var(--grid); font-size: 12px; }
@@ -132,6 +135,15 @@ ul.tree li { margin: 3px 0; overflow-wrap: anywhere; }
 .fleet-form .full { grid-column: 1 / -1; }
 .btn-sm { font: inherit; font-size: 11px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--ring); background: var(--page); color: var(--ink); cursor: pointer; }
 .btn-sm.danger { color: var(--critical); border-color: var(--critical); }
+.auto-toggle { display:inline-flex; align-items:center; gap:5px; font-size:11px; color:var(--ink-2); cursor:pointer; user-select:none; vertical-align:middle; padding:2px 4px; border-radius:6px; }
+.auto-toggle input { position:absolute; opacity:0; width:1px; height:1px; pointer-events:none; }
+.auto-toggle .track { position:relative; width:28px; height:16px; border-radius:99px; background:var(--page); border:1px solid var(--ring); transition:background .15s, border-color .15s; flex:none; }
+.auto-toggle .track::after { content:""; position:absolute; top:2px; left:2px; width:10px; height:10px; border-radius:50%; background:var(--muted); transition:transform .15s, background .15s; }
+.auto-toggle input:checked + .track { background:var(--s1); border-color:var(--s1); }
+.auto-toggle input:checked + .track::after { transform:translateX(12px); background:var(--page); }
+.auto-toggle input:focus-visible + .track { outline:2px solid var(--s1); outline-offset:2px; }
+.auto-toggle input:disabled + .track { opacity:0.5; }
+.auto-toggle:has(input:checked) { color:var(--ink); font-weight:600; }
 .log-box { background: var(--page); border: 1px solid var(--grid); border-radius: 8px; padding: 10px; font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap; max-height: 280px; overflow: auto; margin-top: 8px; }
 .agent-detail td { padding:12px 16px; background:color-mix(in srgb, var(--s1) 4%, var(--surface)); white-space:normal; text-align:left }
 .agent-detail .log-box { max-width:calc(100vw - 120px); overflow-wrap:anywhere; margin-bottom:0 }
@@ -285,11 +297,16 @@ function statusBadge(state) {
   const icon = role === "good" ? "●" : role === "critical" ? "✕" : "!";
   return h("span", { class: "status" }, h("span", { class: "dot", style: `background:var(--${role})`, "aria-hidden": "true" }), icon === "●" ? "" : icon + " ", label);
 }
+function pctBadge(left, text) {
+  if (left == null || Number.isNaN(left)) return h("b", {}, text);
+  const cls = left <= 0 ? "pct-red" : left < 10 ? "pct-orange" : left < 25 ? "pct-yellow" : "";
+  return cls ? h("span", { class: "pct-badge " + cls }, text) : h("b", {}, text);
+}
 function meter(label, pct, detail, warnAbove = 90) {
   const p = pct == null ? 0 : Math.max(0, Math.min(100, pct));
   const fill = pct != null && pct >= warnAbove ? "var(--critical)" : "var(--seq)";
   return h("div", { class: "meter" },
-    h("div", { class: "row" }, h("span", {}, label, pct != null && pct >= warnAbove ? " ⚠" : ""), h("span", {}, h("b", {}, pct == null ? "—" : p.toFixed(0) + "%"), detail ? "  " + detail : "")),
+    h("div", { class: "row" }, h("span", {}, label, pct != null && pct >= warnAbove ? " ⚠" : ""), h("span", {}, h("b", {}, pct == null ? "—" : p.toFixed(0) + "%"), detail ? ["  ", detail] : "")),
     h("div", { class: "track", role: "meter", "aria-valuenow": p, "aria-valuemin": 0, "aria-valuemax": 100, "aria-label": label }, h("div", { class: "fill", style: `width:${p}%;background:${fill}` })));
 }
 async function api(name) {
@@ -454,11 +471,51 @@ async function showLog(machine,target,key,label,force=false) {
     }
   }
 }
+function autoApproveKey(machine, target) { return `${machine || "local"}:${target}`; }
+function isAutoApprove(machine, target) { return Boolean(agentsBundle?.auto_approve?.[autoApproveKey(machine, target)]); }
+function renderAutoToggle(machine, target, statusEl) {
+  const checked = isAutoApprove(machine, target);
+  const input = h("input", {
+    type: "checkbox",
+    role: "switch",
+    checked,
+    "aria-label": `Auto-approve run-command prompts for ${target}`,
+    title: "Automatically click Yes when this agent asks to run a command",
+    onchange: async ev => {
+      ev.stopPropagation();
+      const want = input.checked;
+      input.disabled = true;
+      try {
+        const res = await postJson("/api/agents/auto-approve", { machine, target, enabled: want });
+        if (!res.ok) throw new Error(res.error || "failed");
+        if (!agentsBundle) agentsBundle = {};
+        if (!agentsBundle.auto_approve) agentsBundle.auto_approve = {};
+        if (want) agentsBundle.auto_approve[autoApproveKey(machine, target)] = true;
+        else delete agentsBundle.auto_approve[autoApproveKey(machine, target)];
+        agentsNotice = `Auto-approve Yes ${want ? "enabled" : "disabled"} for ${machine}:${target}.`;
+        if (statusEl) statusEl.textContent = agentsNotice;
+        redrawLog();
+      } catch (e) {
+        input.checked = !want;
+        const msg = `Error: ${e.message || "could not update auto-approve"}`;
+        if (statusEl) statusEl.textContent = msg;
+      } finally {
+        input.disabled = false;
+      }
+    }
+  });
+  return h("label", {
+    class: "auto-toggle",
+    title: "Auto-click Yes on 'Do you want to run this command?' prompts",
+    onclick: ev => ev.stopPropagation()
+  }, input, h("span", { class: "track", "aria-hidden": "true" }), h("span", {}, "Auto"));
+}
 function detailRow(entry) {
   const {machine,target,key,label}=entry;
   const box=h("div",{class:"agent-log-content"});
   const close=()=>{selectedLog=null;redrawLog();};
   box.append(h("div",{class:"links"},h("b",{},label),
+    renderAutoToggle(machine, target, null),
     h("button",{class:"btn-sm",disabled:entry.loading||entry.sending,onclick:()=>showLog(machine,target,key,label,true)},"Reload"),
     h("button",{class:"btn-sm",disabled:entry.sending,onclick:close},"Close")));
   if(entry.loading)box.append(h("p",{class:"meta",role:"status"},"Reading log and questions…"));
@@ -560,7 +617,7 @@ function renderLiveAgentsCard() {
         const row=h("tr", {
           class: "agent-row" + (isSel ? " selected" : ""),
           onclick: ev => {
-            if (ev.target.closest("button,a")) return;
+            if (ev.target.closest("button,a,label,input")) return;
             if (selectedAgents.has(key)) selectedAgents.delete(key);
             else selectedAgents.set(key, { machine: a.machine, target, label:a.task ? a.agent + ": " + (a.task.title || a.task.id) : null });
             renderAgents(agentsBundle, { force: true });
@@ -579,6 +636,7 @@ function renderLiveAgentsCard() {
           h("td", { class: "wrap" }, a.title || ""),
           h("td", {},
             h("button", {class:"btn-sm",onclick:toggle,"aria-expanded":String(expanded)},expanded?"Close log":"Log"), " ",
+            renderAutoToggle(a.machine, target, statusEl), " ",
             h("button", { class: "btn-sm", title: a.agent === "kiro" && a.task ? "Stop local Kiro attachment" : null, onclick: async () => {
               const res = await postJson("/api/agents/stop", { target, machine: a.machine, kill: false, workspace_id: a.workspace_id });
               statusEl.textContent = agentsNotice = res.ok ? `Stop requested for ${target}.` : `Error: ${res.error}`;
@@ -923,13 +981,14 @@ function renderAgents(data, { force = false } = {}) {
   }
   if ($("#agent-launch") && $("#running-agents")) {
     $("#running-agents").replaceWith(renderLiveAgentsCard());
-    $("#agent-launch").nextElementSibling.replaceWith(renderSchedulesCard());
+    $("#agent-launch").previousElementSibling.replaceWith(renderSchedulesCard());
     return;
   }
   fill(sec,
     renderLiveAgentsCard(),
-    h("div", { class: "agent-tools" }, (agentsBundle?.options ? renderLaunchCard()
-      : h("div", {class:"card meta"}, "Loading launch options…")), renderSchedulesCard()));
+    h("div", { class: "agent-tools" }, renderSchedulesCard(),
+      (agentsBundle?.options ? renderLaunchCard()
+        : h("div", {class:"card meta"}, "Loading launch options…"))));
 }
 /* Cloud agents: sessions hosted by the AI labs (state/cloud.json, refreshed every 2 min). */
 let cloudBundle = null;
@@ -1057,8 +1116,8 @@ function renderQuotas(data) {
         const limit = w.limit ?? w.limit_credits, left = w.remaining ?? (w.limit_credits != null && w.used_credits != null ? w.limit_credits - w.used_credits : null);
         const counts = limit != null && left != null && !w.label ? ` (${fmtInt(left)} of ${fmtInt(limit)})` : "";
         const reported = w.reset_text || (w.resets_at ? resetLabel(w) : "no reset reported");
-        const amount = w.remaining_pct == null && w.label ? w.label : `${w.remaining_pct ?? "—"}% left${counts}`;
-        const detail = `${amount} · ${reported}` + (warn ? " · ⚠ runs out before reset" : "");
+        const amount = w.remaining_pct == null && w.label ? w.label : [pctBadge(w.remaining_pct, `${w.remaining_pct ?? "—"}% left`), counts];
+        const detail = [amount, ` · ${reported}` + (warn ? " · ⚠ runs out before reset" : "")];
         return meter(label + " used", usedPct, detail, warn ? 0 : 95);
       }),
       a.balance ? h("div", { class: "sub" }, "Balance: " + a.balance.map(b => b.label || `${b.amount} ${b.currency}`).join(", ")) : null);
@@ -1097,7 +1156,7 @@ function nextResets(accounts) {
         h("div", { class: "what" }, h("b", {}, PROVIDER_NAMES[a.provider] || a.provider), " · ", w.name, a.plan ? ` · ${a.plan}` : ""),
         h("div", { class: "when" }, "—"),
         h("div", { class: "line" }, a.error ? a.error : (w.reset_text || "no upcoming reset reported")),
-        left == null ? null : h("div", { class: "line" }, h("b", {}, `${left}% left`)));
+        left == null ? null : h("div", { class: "line" }, pctBadge(left, `${left}% left`)));
       const pp = a.plan_price, price = pp && !pp.included_in ? pp.monthly : null, cur = pp?.currency;
       const weekly = price == null ? null : price / WEEKS_PER_MONTH;
       // Credit-metered plans (Kiro) are valued in their own credits, on the same per-week scale.
@@ -1118,7 +1177,7 @@ function nextResets(accounts) {
         h("div", { class: "what" }, h("b", {}, name), " · ", w.name, a.plan ? ` · ${a.plan}` : ""),
         h("div", { class: "when" }, (w.reset_estimated ? "~" : "") + countdown(w.resets_at)),
         h("div", { class: "line" }, "until it resets, " + resetAt(w.resets_at, w.reset_estimated)),
-        left == null && w.remaining != null ? null : h("div", { class: "line" }, h("b", {}, left == null ? "—" : `${left}% left`), " to use before then"),
+        left == null && w.remaining != null ? null : h("div", { class: "line" }, left == null ? h("b", {}, "—") : pctBadge(left, `${left}% left`), " to use before then"),
         h("div", { class: "line" }, value));
     }));
   const arrow = (side, dir) => h("button", { class: "strip-arrow " + side, "aria-label": `Scroll ${side}`, hidden: true,

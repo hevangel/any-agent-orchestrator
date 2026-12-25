@@ -100,10 +100,27 @@ def sessions(settings=None):
       return {ok:true, rows:await page.evaluate(() => {
         const items = [];
         let repo = null;
+        const statusOf = row => {
+          const st = row.querySelector('.agy-row-status');
+          if (!st) return 'unknown';
+          if (st.querySelector('[data-testid="status-loading-spinner"]')) return 'running';
+          const dot = st.querySelector('[data-testid="status-unread-dot"]');
+          if (dot) {
+            const tone = (dot.dataset.tone || '').toLowerCase();
+            const label = (dot.getAttribute('aria-label') || st.getAttribute('aria-label') || '').toLowerCase();
+            if (/warn|error|alert/.test(tone) || /input|attention|approval|blocked|permission|wait/.test(label))
+              return 'awaiting input';
+            return 'unread response';
+          }
+          const txt = (st.innerText || '').trim();
+          if (/^(?:now|\d+[smhdwy])$/i.test(txt) || st.querySelector('[data-testid="conversation-cloud-icon"]'))
+            return 'idle';
+          return 'unknown';
+        };
         for (const row of document.querySelectorAll('[data-testid="section-header"], [data-testid="project-header-label"], [data-testid="conversation-row-sidebar"]')) {
           if (row.dataset.testid === 'section-header') repo = null;
           else if (row.dataset.testid === 'project-header-label') repo = row.innerText.split('\n')[0].trim();
-          else items.push({id:row.dataset.cascadeId, title:row.querySelector("a")?.getAttribute("aria-label"), repo});
+          else items.push({id:row.dataset.cascadeId, title:row.querySelector("a")?.getAttribute("aria-label"), repo, state:statusOf(row)});
         }
         return items;
       })};

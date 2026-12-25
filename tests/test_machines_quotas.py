@@ -149,7 +149,7 @@ def test_antigravity_cloud_only_and_failed_read_retains_cache(monkeypatch, tmp_p
 
     monkeypatch.setattr(state, "STATE_DIR", tmp_path)
     key = "12345678-1234-1234-1234-123456789abc"
-    row = {"id": key, "title": "Cloud"}
+    row = {"id": key, "title": "Cloud", "state": "running"}
     monkeypatch.setattr(web_antigravity, "sessions", lambda: {
         "ok": True, "rows": [row, row, {"id": "rc~machine~" + key}]})
     assert machines.refresh_antigravity_cloud()["ok"]
@@ -157,4 +157,5 @@ def test_antigravity_cloud_only_and_failed_read_retains_cache(monkeypatch, tmp_p
     assert not machines.refresh_antigravity_cloud()["ok"]
     tasks, error = machines.cloud_antigravity()
     assert not error and [t["id"] for t in tasks] == [key]
+    assert tasks[0]["state"] == "running"
     assert tasks[0]["url"] == "https://antigravity.google.com/remote/c/" + key
