@@ -1,8 +1,10 @@
 """Provider transcripts and explicit, scoped response controls on cloud session pages."""
 
 import json
+import re
+from datetime import datetime, timezone
 
-from orchestrator import cloud_control, cloud_limits, web
+from orchestrator import cloud_control, cloud_limits, state, web
 
 _SCRIPT = r"""async page => {
   const {provider, id, url, expected, answers} = __CONFIG__;
@@ -150,11 +152,112 @@ _SCRIPT = r"""async page => {
 }"""
 
 
+def _safe_part(value):
+    text = str(value or "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", text):
+        raise ValueError(f"Invalid cloud identifier: {value!r}")
+    return text
+
+
+def log_path(provider, session_id):
+    return state.STATE_DIR / "cloud_logs" / _safe_part(provider) / f"{_safe_part(session_id)}.json"
+
+
+def save_cached_log(provider, session_id, text, questions=None):
+    payload = {
+        "ok": True,
+        "provider": provider,
+        "id": session_id,
+        "target": f"{provider}:{session_id}",
+        "read_at": datetime.now(timezone.utc).isoformat(),
+        "text": text or "",
+        "questions": questions or [],
+    }
+    state.write_json(log_path(provider, session_id), payload)
+    return payload
+
+
+def load_cached_log(provider, session_id):
+    try:
+        data = state.read_json(log_path(provider, session_id))
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) and data.get("text") is not None else None
+
+
+_CACHE_SCRIPT = r"""async page => {
+  const {provider, urls} = __CONFIG__;
+  const selectors = {
+    claude:'main [data-transcript-row], main [data-testid="transcript-row"]',
+    codex:'main [data-turn-key], main [data-message-author-role], main [data-local-conversation-final-assistant]',
+    antigravity:'[data-testid="agent-response"], [data-testid="user-message-content"]'
+  };
+  const sel = selectors[provider];
+  const logs = {};
+  for (const [id, url] of urls) {
+    try {
+      await page.goto(url, {waitUntil:'domcontentloaded', timeout:30000});
+      if (provider === 'codex') {
+        await page.waitForFunction(() => {
+          const main = document.querySelector('main');
+          return main && !/loading chat/i.test(main.innerText) &&
+            (main.querySelector('[data-message-author-role],[data-local-conversation-final-assistant],[data-user-message-bubble],[data-request-input-activity-root],[data-approval-card-root]') ||
+             /This chat is archived|chat not found/i.test(main.innerText));
+        }, null, {timeout:15000}).catch(() => {});
+      } else {
+        await page.locator(sel).first().waitFor({timeout:15000}).catch(() => {});
+      }
+      await page.waitForTimeout(500);
+      const text = await page.evaluate(s => {
+        const rows = [...document.querySelectorAll(s)].filter(e => !e.parentElement.closest(s));
+        const clean = t => t.replace(/[\uE000-\uF8FF]/g, '').replace(/\n{3,}/g, '\n\n').trim();
+        const joined = rows.map(e => clean(e.innerText)).filter(Boolean).join('\n\n');
+        if (joined) return joined.slice(-50000);
+        const main = document.querySelector('main');
+        return main ? clean(main.innerText).slice(-30000) : '';
+      }, sel);
+      if (text && !/loading chat|^loading(?:\.\.\.|…)?$/i.test(text)) logs[id] = text;
+    } catch {}
+  }
+  return {ok:true, logs};
+}"""
+
+
+def cache_provider(provider, tasks):
+    """Best-effort transcript cache pass for cloud sessions, keeping previous logs on failure."""
+    site, prefix = cloud_limits._SITES[provider]
+    urls = [
+        (t["id"], prefix + t["id"])
+        for t in tasks
+        if re.fullmatch(r"[A-Za-z0-9_-]+", t.get("id") or "")
+    ]
+    if not urls:
+        return 0
+    cfg = {"provider": provider, "urls": urls}
+    result = web.background_script(site, _CACHE_SCRIPT.replace("__CONFIG__", json.dumps(cfg)), timeout_s=30 + 25 * len(urls))
+    saved = 0
+    for session_id, text in (result.get("logs") or {}).items():
+        if text:
+            save_cached_log(provider, session_id, text)
+            saved += 1
+    return saved
+
+
 def read(target, expected=None, answers=None):
     provider, key = cloud_control.split_target(target)
     site, prefix = cloud_limits._SITES[provider]
     cfg = {"provider": provider, "id": key, "url": prefix + key, "expected": expected, "answers": answers}
     result = web.background_script(site, _SCRIPT.replace("__CONFIG__", json.dumps(cfg)), timeout_s=180)
-    if not result.get("ok"):
+    if answers is None:
+        if result.get("ok"):
+            saved = save_cached_log(provider, key, result.get("text") or "", result.get("questions") or [])
+            result["read_at"] = saved["read_at"]
+        else:
+            err = result.get("error") or result.get("reason") or "Session unavailable"
+            cached = load_cached_log(provider, key)
+            if cached:
+                return {**cached, "questions": [], "cached": True, "error": err}
+            result.setdefault("error", err)
+    elif not result.get("ok"):
         result.setdefault("error", result.get("reason") or "Session unavailable")
     return result

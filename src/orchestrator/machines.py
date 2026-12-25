@@ -254,7 +254,7 @@ def refresh_claude_cloud():
     """Read the claude.ai/code sidebar through the saved browser login and cache its cloud sessions."""
     from datetime import datetime, timezone
 
-    from orchestrator import web_code
+    from orchestrator import web_code, web_questions
     from orchestrator.state import STATE_DIR, write_json
 
     listing = web_code.sessions(background=True)
@@ -262,6 +262,7 @@ def refresh_claude_cloud():
         return {"ok": False, "error": listing.get("error") or listing.get("reason") or "could not read claude.ai/code"}
     tasks = normalize_claude_web(listing)
     cloud_limits.inspect_sessions("claude", tasks)
+    web_questions.cache_provider("claude", tasks)
     write_json(STATE_DIR / CLAUDE_CLOUD_FILE, {"read_at": datetime.now(timezone.utc).isoformat(), "tasks": tasks})
     return {"ok": True, "tasks": tasks}
 
@@ -284,7 +285,10 @@ def refresh_codex_cloud(listing=None):
         return {"ok": False, "error": "No Codex thread environments visible. Cloud list unverified."}
     tasks = normalize_codex_web(listing)
     if manual:
+        from orchestrator import web_questions
+
         cloud_limits.inspect_sessions("codex", tasks)
+        web_questions.cache_provider("codex", tasks)
     write_json(STATE_DIR / CODEX_CLOUD_FILE, {"read_at": datetime.now(timezone.utc).isoformat(), "tasks": tasks})
     return {"ok": True, "tasks": tasks}
 
@@ -295,7 +299,7 @@ ANTIGRAVITY_CLOUD_FILE = "antigravity_cloud.json"
 def refresh_antigravity_cloud():
     from datetime import datetime, timezone
 
-    from orchestrator import web_antigravity
+    from orchestrator import web_antigravity, web_questions
     from orchestrator.state import STATE_DIR, write_json
 
     listing = web_antigravity.sessions()
@@ -309,6 +313,7 @@ def refresh_antigravity_cloud():
             url = web_antigravity._conversation_url("c/" + key)
             tasks[key] = _task("antigravity", key, row.get("title"), row.get("state") or "unknown", url, repo=row.get("repo"))
     cloud_limits.inspect_sessions("antigravity", tasks.values())
+    web_questions.cache_provider("antigravity", tasks.values())
     data = {"read_at": datetime.now(timezone.utc).isoformat(), "tasks": list(tasks.values())}
     write_json(STATE_DIR / ANTIGRAVITY_CLOUD_FILE, data)
     return {"ok": True, **data}

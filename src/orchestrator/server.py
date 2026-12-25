@@ -13,6 +13,7 @@ from orchestrator.state import DASHBOARD_DIR, DATA_DIR, STATE_DIR, read_json
 INTERVALS = {"machines": 60, "cloud": 120, "quotas": 900, "usage": 3600}
 SCHEDULE_TICK_SECONDS = 60.0
 AUTO_APPROVE_TICK_SECONDS = 15.0
+CLOUD_WEB_REFRESH_SECONDS = 300.0
 API_FILES = {
     "machines": STATE_DIR / "machines.json",
     "cloud": STATE_DIR / "cloud.json",
@@ -24,6 +25,21 @@ API_FILES = {
 _status = {name: {"running": False, "last_ok": None, "last_error": None} for name in COLLECTORS}
 _locks = {name: threading.Lock() for name in COLLECTORS}
 _auto_approve_lock = threading.Lock()
+_cloud_web_lock = threading.Lock()
+
+
+def _refresh_cloud_web():
+    from orchestrator import machines
+
+    if not _cloud_web_lock.acquire(blocking=False):
+        return
+    try:
+        machines.refresh_cloud_web()
+        run_collector("cloud", blocking=True)
+    except Exception:
+        pass
+    finally:
+        _cloud_web_lock.release()
 
 
 def _tick_auto_approve():
@@ -60,6 +76,7 @@ def _scheduler(intervals):
     due = {name: 0.0 for name in intervals}
     next_sched = 0.0
     next_auto = 0.0
+    next_cloud_web = 0.0
     while True:
         now = time.time()
         for name, interval in intervals.items():
@@ -75,6 +92,9 @@ def _scheduler(intervals):
         if now >= next_auto:
             next_auto = now + AUTO_APPROVE_TICK_SECONDS
             threading.Thread(target=_tick_auto_approve, daemon=True).start()
+        if now >= next_cloud_web:
+            next_cloud_web = now + CLOUD_WEB_REFRESH_SECONDS
+            threading.Thread(target=_refresh_cloud_web, daemon=True).start()
         time.sleep(5)
 
 
@@ -273,15 +293,16 @@ class Handler(SimpleHTTPRequestHandler):
             if url.path in ("/api/cloud/refresh", "/api/cloud/antigravity-refresh", "/api/cloud/claude-refresh", "/api/cloud/codex-refresh"):
                 from orchestrator import machines
 
-                if url.path == "/api/cloud/refresh":
-                    res = machines.refresh_cloud_web()
-                elif "antigravity" in url.path:
-                    res = machines.refresh_antigravity_cloud()
-                elif "claude" in url.path:
-                    res = machines.refresh_claude_cloud()
-                else:
-                    res = machines.refresh_codex_cloud()
-                run_collector("cloud", blocking=True)
+                with _cloud_web_lock:
+                    if url.path == "/api/cloud/refresh":
+                        res = machines.refresh_cloud_web()
+                    elif "antigravity" in url.path:
+                        res = machines.refresh_antigravity_cloud()
+                    elif "claude" in url.path:
+                        res = machines.refresh_claude_cloud()
+                    else:
+                        res = machines.refresh_codex_cloud()
+                    run_collector("cloud", blocking=True)
                 if _status["cloud"]["last_error"]:
                     return self._json({"ok": False, "error": _status["cloud"]["last_error"]})
                 return self._json(res)

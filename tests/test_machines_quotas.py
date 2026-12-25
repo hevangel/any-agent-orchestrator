@@ -144,8 +144,9 @@ def test_claude_status_before_environment():
         assert web_code.where({"detail": status + " · Cloud · Merged"})["runs_on"] == "cloud"
 
 def test_antigravity_cloud_only_and_failed_read_retains_cache(monkeypatch, tmp_path):
-    from orchestrator import state, web_antigravity
+    from orchestrator import state, web_antigravity, web_questions
     monkeypatch.setattr(machines.cloud_limits, "inspect_sessions", lambda *_: None)
+    monkeypatch.setattr(web_questions, "cache_provider", lambda *_: 0)
 
     monkeypatch.setattr(state, "STATE_DIR", tmp_path)
     key = "12345678-1234-1234-1234-123456789abc"
@@ -159,3 +160,20 @@ def test_antigravity_cloud_only_and_failed_read_retains_cache(monkeypatch, tmp_p
     assert not error and [t["id"] for t in tasks] == [key]
     assert tasks[0]["state"] == "running"
     assert tasks[0]["url"] == "https://antigravity.google.com/remote/c/" + key
+
+
+def test_cloud_log_cache_and_fallback(monkeypatch, tmp_path):
+    from orchestrator import state, web_questions
+
+    monkeypatch.setattr(state, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(web_questions.web, "background_script",
+                        lambda *a, **k: {"ok": True, "text": "hello transcript", "questions": [{"prompt": "Q"}]})
+    live = web_questions.read("antigravity:12345678-1234-1234-1234-123456789abc")
+    assert live["ok"] and live["text"] == "hello transcript" and live["read_at"]
+
+    # If a later live read fails, return the cached transcript with questions cleared.
+    monkeypatch.setattr(web_questions.web, "background_script",
+                        lambda *a, **k: {"ok": False, "error": "offline"})
+    fallback = web_questions.read("antigravity:12345678-1234-1234-1234-123456789abc")
+    assert fallback["ok"] and fallback["cached"] and fallback["text"] == "hello transcript"
+    assert fallback["questions"] == [] and fallback["error"] == "offline"

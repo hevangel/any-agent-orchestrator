@@ -460,7 +460,9 @@ async function showLog(machine,target,key,label,force=false) {
     entry.text=result.text || "";
     entry.questions=result.questions || [];
     entry.revision=result.revision;
-    entry.error=result.ok ? "" : result.error || "Unable to read the log";
+    entry.cached=Boolean(result.cached);
+    entry.readAt=result.read_at || null;
+    entry.error=result.cached ? (result.error || "") : (result.ok ? "" : result.error || "Unable to read the log");
   } catch(e) {entry.error=e.message;}
   finally {
     entry.loading=false;
@@ -519,6 +521,7 @@ function detailRow(entry) {
     h("button",{class:"btn-sm",disabled:entry.loading||entry.sending,onclick:()=>showLog(machine,target,key,label,true)},"Reload"),
     h("button",{class:"btn-sm",disabled:entry.sending,onclick:close},"Close")));
   if(entry.loading)box.append(h("p",{class:"meta",role:"status"},"Reading log and questions…"));
+  if(entry.cached && entry.readAt)box.append(h("p",{class:"meta"},"Showing cached log from "+fmtLocal(entry.readAt)+"."));
   if(entry.error)box.append(h("p",{class:"err",role:"alert"},entry.error));
   const qs=entry.questions || [];
   const locked=entry.sending || entry.done;
