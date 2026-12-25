@@ -1,6 +1,6 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-12-24T15:17:21Z",
+  "updated_at": "2026-12-25T15:19:07Z",
   "updated_by": "ChatGPT",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
@@ -1335,6 +1335,56 @@
       "status": "active",
       "verified_at": "2026-12-24",
       "notes": "New account, payment method required, no initial charge, valid 30 days. Current pricing and FAQ agree on $5; older registration page advertises $1, confirm at signup. OpenAI and Anthropic compatible; rate limits, retention and post-credit billing controls unverified. https://neuralwatt.com/pricing"
+    },
+    {
+      "id": "kado-holidays-2026",
+      "provider": "Kado",
+      "offer": "Holiday referral personal development API tokens",
+      "kind": "promo",
+      "amount": "25M tokens for them; 25M tokens for you; earn rewards for up to 10 friends",
+      "agent_ids": [],
+      "access": [
+        "api"
+      ],
+      "url": "https://kado.so/programs/holidays-2026",
+      "expires": "2027-01-08",
+      "status": "active",
+      "verified_at": "2026-12-25",
+      "notes": "First 10,000 referred new users get 25M tokens; referrer gets 25M after first non-Playground API call, up to 250M. Join before midnight at start of Jan 8 local time while seats last; credits expire Feb 1 00:00 UTC. One active key, no daily cap, input/output each cost one credit. No purchase stated; card, RPM, privacy and paid fallback unverified. DeepSeek V4.1 Flash per provider community announcement; use public code only."
+    },
+    {
+      "id": "genmagic-starter-api-credit",
+      "provider": "GenMagic",
+      "offer": "Multimodal API signup credit",
+      "kind": "one-time",
+      "amount": "$0.50 free credit",
+      "agent_ids": [],
+      "access": [
+        "api",
+        "web"
+      ],
+      "url": "https://genmagic.co/pricing",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-25",
+      "notes": "New account with verified email; no card or purchase. Shared image, video, audio and text API balance. Failed renders not charged. Starter credit expiry, rate limits and retention unverified; disable optional auto-refill. https://genmagic.co/developers"
+    },
+    {
+      "id": "genmagic-holiday-2026-topup",
+      "provider": "GenMagic",
+      "offer": "Holiday and New Year API credit bonus",
+      "kind": "promo",
+      "amount": "Up to 20% extra credit",
+      "agent_ids": [],
+      "access": [
+        "api",
+        "web"
+      ],
+      "url": "https://genmagic.co/pricing",
+      "expires": "2027-01-01",
+      "status": "active",
+      "verified_at": "2026-12-25",
+      "notes": "Purchase required: $25 adds 10%, $50 adds 15%, $100 or more adds 20%. New plans add 10% more in first month. Top-up credits do not expire; exact cutoff timezone, rate limits and retention unverified. Optional auto-refill and recurring subscriptions carry billing risk."
     }
   ]
 }
