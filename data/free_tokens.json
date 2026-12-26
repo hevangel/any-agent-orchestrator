@@ -1,7 +1,7 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-12-25T15:19:07Z",
-  "updated_by": "ChatGPT",
+  "updated_at": "2026-12-26T15:18:32Z",
+  "updated_by": "chatgpt",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
     {
@@ -265,7 +265,7 @@
       "url": "https://hiapi.ai/en/promotions/signup-bonus-200",
       "expires": "2035-01-01",
       "status": "active",
-      "verified_at": "2026-12-24",
+      "verified_at": "2026-12-26",
       "notes": "New accounts get 200 credits for API and Playground, worth $0.10 at provider's 2,000 credits/$1 conversion. No purchase advertised for signup; payment-card and actual eligibility untested. Upcoming Nov 24-30 DeepSeek V4.1 Flash 10M tokens/day requires at least one successful account top-up (any amount) according to HiAPI's official Nov 10 checklist; NOT a no-purchase grant. Top-up bonus 5-10% and media spend-back 5-20% are purchase-gated. Trial credits alone may be insufficient for video generation."
     },
     {
@@ -909,7 +909,7 @@
       "url": "https://hiapi.ai/en/promotions",
       "expires": "2026-12-31",
       "status": "active",
-      "verified_at": "2026-12-24",
+      "verified_at": "2026-12-26",
       "notes": "PAID relay inference, distinct from Google's direct free tier; automatic API and Playground discount for all users. Card, throughput, retention and exact expiry time unverified; normal billing after promotion."
     },
     {
@@ -1029,7 +1029,7 @@
       "url": "https://hiapi.ai/en/promotions/christmas",
       "expires": "2026-12-29",
       "status": "active",
-      "verified_at": "2026-12-24",
+      "verified_at": "2026-12-26",
       "notes": "Purchase required; single top-up minimum $50. Dec 15 08:00 UTC through Dec 29 07:59 UTC. Automatic bonus for all models; does not stack with other top-up rewards, highest eligible reward applies. Card, credit expiry, throughput and retention unverified. Paid balance consumed by inference."
     },
     {
@@ -1192,23 +1192,6 @@
       "status": "active",
       "verified_at": "2026-12-21",
       "notes": "Released Dec 19; 1,048,576 context, 131,072 max completion, tool calling and JSON schema. Standard free account limits apply; no purchase required; card and provider retention not independently verified. No announced expiry. Pin free route and disable paid fallback; not available via EU in-region routing."
-    },
-    {
-      "id": "hiapi-seedance-2-6-launch",
-      "provider": "HiAPI",
-      "offer": "Seedance 2.6 video launch discount",
-      "kind": "promo",
-      "amount": "20% off",
-      "agent_ids": [],
-      "access": [
-        "api",
-        "web"
-      ],
-      "url": "https://hiapi.ai/en/promotions/seedance-2-6-launch",
-      "expires": "2026-12-26",
-      "status": "active",
-      "verified_at": "2026-12-24",
-      "notes": "PAID inference Dec 19–26 for text-to-video, image-to-video and reference-to-video. Provider guide advertises $0.2888/sec starting promotional price at 720p. Card, rate limits, retention and exact cutoff unverified. Older model page says coming soon; live inference not tested. Regular pricing resumes."
     },
     {
       "id": "clod-free-multimodal-api",
@@ -1385,6 +1368,43 @@
       "status": "active",
       "verified_at": "2026-12-25",
       "notes": "Purchase required: $25 adds 10%, $50 adds 15%, $100 or more adds 20%. New plans add 10% more in first month. Top-up credits do not expire; exact cutoff timezone, rate limits and retention unverified. Optional auto-refill and recurring subscriptions carry billing risk."
+    },
+    {
+      "id": "inferaft-deepseek-holiday-free",
+      "provider": "Inferaft",
+      "offer": "DeepSeek V4.1 Flash holiday free API",
+      "kind": "promo",
+      "amount": "10M free tokens every day; up to 4M tokens in any 5 hours",
+      "agent_ids": [
+        "opencode",
+        "pi",
+        "hermes"
+      ],
+      "access": [
+        "api"
+      ],
+      "url": "https://inferaft.com/pricing",
+      "expires": "2027-01-08",
+      "status": "active",
+      "verified_at": "2026-12-26",
+      "notes": "Google sign-in, no card or purchase; first 25,000 workspaces, subject to capacity. Through Jan 8 UTC; standard limits resume Jan 9 UTC. Console controls actual preview expiry per terms. Shared workspace limits 10 in-flight and 1,200 starts per rolling minute; free-specific RPM unverified. Provider claims no prompts stored; Canadian eligibility and paid fallback unverified. One account per person."
+    },
+    {
+      "id": "hiapi-seedance-2-6-flash-launch",
+      "provider": "HiAPI",
+      "offer": "Seedance 2.6 Flash video launch discount",
+      "kind": "promo",
+      "amount": "20% off",
+      "agent_ids": [],
+      "access": [
+        "api",
+        "web"
+      ],
+      "url": "https://hiapi.ai/en/promotions/seedance-2-6-flash-launch",
+      "expires": "2026-12-31",
+      "status": "active",
+      "verified_at": "2026-12-26",
+      "notes": "Paid inference Dec 24–31; text-to-video, image-to-video and reference-to-video; native 1080p, up to 30 seconds. Card, exact unit prices, rate limits, retention and cutoff time unverified. Standard pricing resumes."
     }
   ]
 }
