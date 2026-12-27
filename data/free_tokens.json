@@ -1,7 +1,7 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-12-26T15:18:32Z",
-  "updated_by": "chatgpt",
+  "updated_at": "2026-12-27T15:50:29Z",
+  "updated_by": "ChatGPT",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
     {
@@ -1405,6 +1405,79 @@
       "status": "active",
       "verified_at": "2026-12-26",
       "notes": "Paid inference Dec 24–31; text-to-video, image-to-video and reference-to-video; native 1080p, up to 30 seconds. Card, exact unit prices, rate limits, retention and cutoff time unverified. Standard pricing resumes."
+    },
+    {
+      "id": "dl-new-free-deepseek",
+      "provider": "dl.new",
+      "offer": "Free DeepSeek V4.1 Flash 1214 coding API",
+      "kind": "free-tier",
+      "amount": "10M tokens/week (95.5% caching applied)",
+      "agent_ids": [
+        "opencode",
+        "pi",
+        "hermes"
+      ],
+      "access": [
+        "api"
+      ],
+      "url": "https://dl.new/free",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-27",
+      "notes": "GitHub sign-in and account-age checks; one account per person; no card or purchase. Cached input counts at 2%, fresh input/output at full rate; actual token volume depends on cache hits. Monday 00:00 UTC reset; no rollover or overage, requests pause. Standard route measured at 60 tok/s or more; RPM and retention unverified. OpenAI and Anthropic compatible."
+    },
+    {
+      "id": "sybil-launch-free-api",
+      "provider": "Sybil",
+      "offer": "All available models free during launch",
+      "kind": "promo",
+      "amount": "Every model is free, in chat and from the API",
+      "agent_ids": [
+        "opencode",
+        "pi",
+        "hermes"
+      ],
+      "access": [
+        "api",
+        "web"
+      ],
+      "url": "https://sybil.com/pricing",
+      "expires": "2027-01-01",
+      "status": "active",
+      "verified_at": "2026-12-27",
+      "notes": "API key/account required; no credits charged before Jan 1 09:00 Pacific. Card requirement and free RPM/concurrency unverified. Free requests may be stored. Paid plans or credits required after cutoff; no permanent free plan. Image/video coming soon, not included as confirmed free media."
+    },
+    {
+      "id": "nebius-builder-token-factory",
+      "provider": "Nebius",
+      "offer": "Builder Program inference credit",
+      "kind": "one-time",
+      "amount": "$25 in Nebius Token Factory credits",
+      "agent_ids": [],
+      "access": [
+        "api"
+      ],
+      "url": "https://nebius.com/builders-terms-and-conditions",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-27",
+      "notes": "Free program, registration and verification required; credit expires 90 days after issuance. Separate $25 Tavily partner credit. Card requirement, rate limits and retention unverified; pay-as-you-go may follow exhaustion. Intended for learning and experimentation."
+    },
+    {
+      "id": "edgeone-makers-trial",
+      "provider": "Tencent Cloud EdgeOne Makers",
+      "offer": "Built-in model new-account trial",
+      "kind": "trial",
+      "amount": "500K free tokens",
+      "agent_ids": [],
+      "access": [
+        "api"
+      ],
+      "url": "https://pages.edgeone.ai/use-cases/free-llm-api",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-27",
+      "notes": "New accounts, limited-time offer, no card or payment method; create Makers API key. Shared across projects, built-in DeepSeek, MiniMax and Hunyuan models. OpenAI and Anthropic compatible. Exact expiry, RPM, retention and paid fallback unverified."
     }
   ]
 }
