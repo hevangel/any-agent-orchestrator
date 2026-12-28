@@ -1,6 +1,6 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-12-27T15:50:29Z",
+  "updated_at": "2026-12-28T15:33:13Z",
   "updated_by": "ChatGPT",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
@@ -823,7 +823,7 @@
       "url": "https://docs.inceptionlabs.ai/get-started",
       "expires": "2026-12-28",
       "status": "active",
-      "verified_at": "2026-12-24",
+      "verified_at": "2026-12-28",
       "notes": "Official quickstart confirms 100 million free tokens per new account, no payment details required. Mercury API and dashboard shut down after Dec 28, 2026; export logs and billing records and migrate integrations before cutoff. Rate limits and retention unverified; avoid sensitive data and adding payment details for free-only use."
     },
     {
@@ -1206,7 +1206,7 @@
       "url": "https://clod.io/free-cheap-ai",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-21",
+      "verified_at": "2026-12-28",
       "notes": "No card or purchase required; sign up and create API key. Free text requests up to 8,000 input and 2,000 output tokens; tool calling supported. Provider states free requests never charged and quota exhaustion returns error. Paid top-ups from $5; per-key budgets available. Media retained until deleted; text retention and training policy unverified. No announced end date. Model-specific media limits and regional eligibility untested. OpenAI-compatible base https://api.clod.io/v1."
     },
     {
@@ -1478,6 +1478,24 @@
       "status": "active",
       "verified_at": "2026-12-27",
       "notes": "New accounts, limited-time offer, no card or payment method; create Makers API key. Shared across projects, built-in DeepSeek, MiniMax and Hunyuan models. OpenAI and Anthropic compatible. Exact expiry, RPM, retention and paid fallback unverified."
+    },
+    {
+      "id": "opencode-console-free-models",
+      "provider": "OpenCode",
+      "offer": "Console promotional free coding models",
+      "kind": "free-tier",
+      "amount": "Free input and output tokens on 11 listed models",
+      "agent_ids": [
+        "opencode"
+      ],
+      "access": [
+        "api"
+      ],
+      "url": "https://opencode.ai/docs/console/models",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-28",
+      "notes": "Official Console pricing lists Big Pickle, Muse Ember 1.1, Tidepool Alpha, Iceman, DeepSeek V4.1 Flash 1214, Flint 1.1, Hy4.1 Flash, MiMo-V2.6-Flash, Nemotron 3.5 Lightning, Nemotron 3.5 Super VL and Jev 1.13 as free. API endpoints documented; standalone free-key eligibility, card requirements, RPM and quota unverified. Muse region restricted. DeepSeek provider states zero retention and no training; other preview models may collect feedback. No fixed expiry; avoid paid model fallback."
     }
   ]
 }
