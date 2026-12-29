@@ -1,6 +1,6 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-12-28T15:33:13Z",
+  "updated_at": "2026-12-29T15:40:42.243Z",
   "updated_by": "ChatGPT",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
@@ -811,22 +811,6 @@
       "notes": "Current official pricing replaces previously advertised December unlimited offer: 50M starter tokens, no card required, four REST models (Compress, Summarize, Extract, Classify), 1M context. Paid rate $0.05/M tokens; expiry, throughput, retention and automatic billing unverified. Stable ID retained for changed provider offer."
     },
     {
-      "id": "inception-mercury-3-free-tokens",
-      "provider": "Inception",
-      "offer": "Mercury 3 API free token grant",
-      "kind": "one-time",
-      "amount": "100 million free tokens",
-      "agent_ids": [],
-      "access": [
-        "api"
-      ],
-      "url": "https://docs.inceptionlabs.ai/get-started",
-      "expires": "2026-12-28",
-      "status": "active",
-      "verified_at": "2026-12-28",
-      "notes": "Official quickstart confirms 100 million free tokens per new account, no payment details required. Mercury API and dashboard shut down after Dec 28, 2026; export logs and billing records and migrate integrations before cutoff. Rate limits and retention unverified; avoid sensitive data and adding payment details for free-only use."
-    },
-    {
       "id": "grok-for-builders-ultra",
       "provider": "Grok",
       "offer": "Grok for Builders Ultra access",
@@ -1014,23 +998,6 @@
       "status": "active",
       "verified_at": "2026-12-21",
       "notes": "Newly catalogued existing route, model released Aug 18. Decart serves route; 1,048,576 context, tool calling and structured outputs, reasoning always enabled. No purchase required for standard free account: 50 requests/day, 20/min; 1000/day after qualifying $10 credit purchase. Card and provider retention unverified; no announced expiry. Pin free ID and disable paid fallback. Limits: https://openrouter.ai/blog/tutorials/how-to-get-the-lowest-cost-llm-inference-on-openrouter/."
-    },
-    {
-      "id": "hiapi-christmas-2026-topup",
-      "provider": "HiAPI",
-      "offer": "Christmas top-up bonus",
-      "kind": "promo",
-      "amount": "5% on $50+, 8% on $100+, 10% on $300+; up to $50 per account",
-      "agent_ids": [],
-      "access": [
-        "api",
-        "web"
-      ],
-      "url": "https://hiapi.ai/en/promotions/christmas",
-      "expires": "2026-12-29",
-      "status": "active",
-      "verified_at": "2026-12-26",
-      "notes": "Purchase required; single top-up minimum $50. Dec 15 08:00 UTC through Dec 29 07:59 UTC. Automatic bonus for all models; does not stack with other top-up rewards, highest eligible reward applies. Card, credit expiry, throughput and retention unverified. Paid balance consumed by inference."
     },
     {
       "id": "vaaya-free-llm-api",
@@ -1247,7 +1214,7 @@
       "url": "https://axforge.ai/",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-22",
+      "verified_at": "2026-12-29",
       "notes": "New accounts; OpenAI-compatible API. Card check reported by third party but not confirmed on official page; purchase requirement, eligible models, throughput, retention and paid fallback unverified. No fixed expiry stated."
     },
     {
@@ -1496,6 +1463,22 @@
       "status": "active",
       "verified_at": "2026-12-28",
       "notes": "Official Console pricing lists Big Pickle, Muse Ember 1.1, Tidepool Alpha, Iceman, DeepSeek V4.1 Flash 1214, Flint 1.1, Hy4.1 Flash, MiMo-V2.6-Flash, Nemotron 3.5 Lightning, Nemotron 3.5 Super VL and Jev 1.13 as free. API endpoints documented; standalone free-key eligibility, card requirements, RPM and quota unverified. Muse region restricted. DeepSeek provider states zero retention and no training; other preview models may collect feedback. No fixed expiry; avoid paid model fallback."
+    },
+    {
+      "id": "together-ternary-bonsai-27b-free",
+      "provider": "Together AI",
+      "offer": "Ternary Bonsai 27B free serverless model",
+      "kind": "promo",
+      "amount": "Free per 1M input tokens and Free per 1M output tokens",
+      "agent_ids": [],
+      "access": [
+        "api"
+      ],
+      "url": "https://www.together.ai/models/prism-ml-ternary-bonsai-27b",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-29",
+      "notes": "Purchase-gated: current billing docs require $15 initial credit purchase before inference or API keys; older support pages quote $5. Valid card required per payment docs. 262K context; exact model rate limits and expiry unpublished. Disable auto-recharge and avoid paid models. Provider advertises zero retention for serverless; model-specific terms not verified. Billing: https://docs.together.ai/docs/administration/billing"
     }
   ]
 }
