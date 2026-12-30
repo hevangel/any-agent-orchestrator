@@ -1,6 +1,6 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-12-29T15:40:42.243Z",
+  "updated_at": "2026-12-30T15:52:39Z",
   "updated_by": "ChatGPT",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
@@ -1479,6 +1479,54 @@
       "status": "active",
       "verified_at": "2026-12-29",
       "notes": "Purchase-gated: current billing docs require $15 initial credit purchase before inference or API keys; older support pages quote $5. Valid card required per payment docs. 262K context; exact model rate limits and expiry unpublished. Disable auto-recharge and avoid paid models. Provider advertises zero retention for serverless; model-specific terms not verified. Billing: https://docs.together.ai/docs/administration/billing"
+    },
+    {
+      "id": "liquid-ai-personal-trial",
+      "provider": "Liquid AI",
+      "offer": "Personal workspace API trial",
+      "kind": "trial",
+      "amount": "$2 trial credit",
+      "agent_ids": [],
+      "access": [
+        "api"
+      ],
+      "url": "https://docs.liquid.ai/api/guides/billing",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-30",
+      "notes": "One-time personal workspace grant, valid 364 days; no card or purchase. Additional organizations do not qualify per Dec 27 billing guide, despite broader marketing wording. Requests pause at exhaustion without card. LFM and decision models; provider claims default ZDR https://www.liquid.ai/api. Rate limits unverified."
+    },
+    {
+      "id": "entrim-signup-credit",
+      "provider": "Entrim",
+      "offer": "New-user inference credit",
+      "kind": "trial",
+      "amount": "$10 in free credits",
+      "agent_ids": [],
+      "access": [
+        "api"
+      ],
+      "url": "https://www.entrim.ai/pricing/",
+      "expires": null,
+      "status": "active",
+      "verified_at": "2026-12-30",
+      "notes": "Card-setup terms require temporary $1 authorization hold, no charge; confirm eligibility and grant at signup. Claim within 7 days of email verification; expires 14 days after grant unless paid top-up. Country restrictions, rate limits and paid fallback unverified. OpenAI-compatible DeepSeek, GLM, Qwen; provider claims no prompt/output retention or training. https://entrim.ai/terms-of-service https://entrim.ai/llm-inference/"
+    },
+    {
+      "id": "google-vids-holiday-2026",
+      "provider": "Google",
+      "offer": "Google Vids seasonal video allowance",
+      "kind": "promo",
+      "amount": "Up to 25 AI videos at no cost",
+      "agent_ids": [],
+      "access": [
+        "web"
+      ],
+      "url": "https://blog.google/products-and-platforms/products/workspace/vids-25-videos-offer/",
+      "expires": "2027-01-31",
+      "status": "active",
+      "verified_at": "2026-12-30",
+      "notes": "Personal Google or Google Workspace accounts; no purchase stated for personal accounts. Omni 2.1 Flash and Lyria 3.5. App only, no standalone API grant established. Card requirement, rate limits, retention and paid fallback unverified. Exact cutoff timezone unverified."
     }
   ]
 }
