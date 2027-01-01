@@ -1,6 +1,6 @@
 {
   "schema": "free-tokens-v1",
-  "updated_at": "2026-12-30T15:52:39Z",
+  "updated_at": "2027-01-01T15:13:46Z",
   "updated_by": "ChatGPT",
   "notes": "Free token, credit and free-tier offers usable by the agents in agents.json. Maintained daily by an agent following prompts/daily_data_update.md; every entry needs a source URL and a verification date. Validate with: uv run aao free-tokens validate",
   "sources": [
@@ -22,8 +22,8 @@
       "url": "https://vercel.com/docs/ai-gateway/pricing",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-07",
-      "notes": "No credit purchase required for eligible free team; first request starts credit cycle; purchasing credits terminates recurring grant. Paid models consume the $5 balance. Auto top-up is disabled by default; leave disabled to avoid unexpected billing. No announced end date. Official pricing checked Nov 21; recurring $5/month for eligible free accounts, buying credits terminates recurring grant. Auto top-up should remain disabled. Free credits cover only a subset of models; per-model rate limits apply. Zero data retention is not included with free credits."
+      "verified_at": "2027-01-01",
+      "notes": "Valid payment method required; no purchase required. Eligible models only, lower per-model rate limits; first request starts credit cycle. Purchasing credits ends recurring grant. Keep auto top-up disabled; free credits do not include zero data retention. https://vercel.com/docs/ai-gateway/getting-started"
     },
     {
       "id": "openrouter-ling-3-2-flash",
@@ -518,27 +518,6 @@
       "notes": "Specialized relevance reranker, NOT chat/text generation. Accepts text and image input, returns ranked documents; 32,768-token context. Released Oct 21, not new this week. Requires OpenRouter API key, no credit purchase for :free; standard free request caps apply, exact provider throughput/card requirements unverified. NVIDIA logs requests for security and improvement; do not send proprietary documents."
     },
     {
-      "id": "openrouter-dots3-note-preview-free",
-      "provider": "OpenRouter / Dots Studio",
-      "offer": "Dots3-Note Preview free reasoning, coding and multimodal API",
-      "kind": "free-tier",
-      "amount": "$0/M input; $0/M output",
-      "agent_ids": [
-        "opencode",
-        "kilo",
-        "hermes",
-        "pi"
-      ],
-      "access": [
-        "api"
-      ],
-      "url": "https://openrouter.ai/dots-studio/dots-3-note-preview:free",
-      "expires": "2026-12-31",
-      "status": "active",
-      "verified_at": "2026-11-23",
-      "notes": "512K context; text and image input, text output; tools and JSON schema supported. Free OpenRouter account/API key, no credit purchase required; standard :free 20 requests/min and 50/day (1,000/day after qualifying $10 credit purchase). Retires Dec 31; no production availability guarantee; observed availability about 60% over past 3 days on provider page. Card requirement not independently tested; provider retention unverified."
-    },
-    {
       "id": "openrouter-fish-audio-s2-1-pro-free",
       "provider": "OpenRouter / Fish Audio",
       "offer": "S2.1 Pro Free text-to-speech API",
@@ -650,27 +629,6 @@
       "status": "active",
       "verified_at": "2026-11-27",
       "notes": "Released November 26, 2026. Text input, structured decisions output, 32,768-token context; not chat generation. OpenRouter API key; free route rate-limited, baseline previously documented as 50 requests/day and 20/min; current model-specific limits, card requirement and retention unverified. Useful for routing and screening agent actions; not deterministic verification."
-    },
-    {
-      "id": "qiniu-conatus-free-2026",
-      "provider": "Qiniu",
-      "offer": "Conatus free model API",
-      "kind": "promo",
-      "amount": "100 million tokens/day for verified users; up to 1 billion after recharge",
-      "agent_ids": [
-        "opencode",
-        "pi",
-        "hermes",
-        "kilo"
-      ],
-      "access": [
-        "api"
-      ],
-      "url": "https://www.qiniu.com/ai/model/qiniu/conatus-free",
-      "expires": "2026-12-31",
-      "status": "active",
-      "verified_at": "2026-12-08",
-      "notes": "Identity verification required; no purchase stated for baseline, higher allowance purchase-gated. Free-only model rejects calls when quota exhausted; no paid fallback. OpenAI-compatible and Messages API. Card, regional eligibility, rate limits and retention unverified. Official model page now states Oct 24–Dec 31 23:59; extended from previously recorded Nov 30."
     },
     {
       "id": "kimi-for-science-2026",
@@ -844,59 +802,6 @@
       "notes": "30 days from signup, no credit card or commitment. Core models; fair-use throttling, model multipliers apply. Provider advertises zero data retention. FAQ says account transitions to pay-as-you-go after trial; disable keys or set spending caps. Regional eligibility unverified."
     },
     {
-      "id": "bfl-flux-3-1-launch",
-      "provider": "Black Forest Labs",
-      "offer": "FLUX 3.1 Image direct API holiday discount",
-      "kind": "promo",
-      "amount": "25% off",
-      "agent_ids": [],
-      "access": [
-        "api"
-      ],
-      "url": "https://bfl.ai/pricing?category=flux+3.1+image",
-      "expires": "2026-12-31",
-      "status": "active",
-      "verified_at": "2026-12-17",
-      "notes": "PAID inference; Fast 1K $0.01125/image, Quality 1K $0.0225/image; generation and editing. Card, throughput, retention and exact cutoff unverified. Replaces earlier 50% promotion."
-    },
-    {
-      "id": "asari-ultrafast-100-credit",
-      "provider": "Asari AI",
-      "offer": "Ultrafast inference promotional credits",
-      "kind": "promo",
-      "amount": "$100 in free ultrafast inference credits",
-      "agent_ids": [],
-      "access": [
-        "api"
-      ],
-      "url": "https://asari.ai/",
-      "expires": "2026-12-31",
-      "status": "unverified",
-      "verified_at": "2026-12-17",
-      "notes": "Official homepage links to unspecified credit application; form inaccessible on Dec 17. Third-party trackers report initial credits exhausted, not independently confirmed. Historical amount and deadline unverified; card, limits, retention and fallback unknown."
-    },
-    {
-      "id": "hiapi-gemini-3-8-flash-discount",
-      "provider": "HiAPI",
-      "offer": "Gemini 3.8 Flash discount",
-      "kind": "promo",
-      "amount": "50% off",
-      "agent_ids": [
-        "opencode",
-        "pi",
-        "hermes"
-      ],
-      "access": [
-        "api",
-        "web"
-      ],
-      "url": "https://hiapi.ai/en/promotions",
-      "expires": "2026-12-31",
-      "status": "active",
-      "verified_at": "2026-12-26",
-      "notes": "PAID relay inference, distinct from Google's direct free tier; automatic API and Playground discount for all users. Card, throughput, retention and exact expiry time unverified; normal billing after promotion."
-    },
-    {
       "id": "google-cloud-gemini-express-trial",
       "provider": "Google Cloud",
       "offer": "Gemini platform express mode free tier",
@@ -1058,22 +963,6 @@
       "status": "active",
       "verified_at": "2026-12-17",
       "notes": "No signup, card or purchase. FAQ says 60 RPM, 20 per 10 seconds, 100/day per IP; marketing says unlimited, use stricter limit. Free image endpoint shares limits. auto:free and :free models; paid models require key. Provider claims no prompt storage/training, operational metadata retained; upstream practices unverified. No live test."
-    },
-    {
-      "id": "replicate-kling-v4-image-december",
-      "provider": "Replicate",
-      "offer": "Kling Image 4.0 December discount",
-      "kind": "promo",
-      "amount": "70% off",
-      "agent_ids": [],
-      "access": [
-        "api"
-      ],
-      "url": "https://replicate.com/kwaivgi/kling-v4-image",
-      "expires": "2026-12-31",
-      "status": "active",
-      "verified_at": "2026-12-17",
-      "notes": "PAID API; 2K $0.0189, 4K $0.0282, 8K $0.0471 per image; references $0.0009/MP. Up to 10 images in series and 10 references. Card, rate limits and retention unverified. Normal pricing Jan 1."
     },
     {
       "id": "bfl-flux-3-1-video-launch",
@@ -1357,23 +1246,6 @@
       "notes": "Google sign-in, no card or purchase; first 25,000 workspaces, subject to capacity. Through Jan 8 UTC; standard limits resume Jan 9 UTC. Console controls actual preview expiry per terms. Shared workspace limits 10 in-flight and 1,200 starts per rolling minute; free-specific RPM unverified. Provider claims no prompts stored; Canadian eligibility and paid fallback unverified. One account per person."
     },
     {
-      "id": "hiapi-seedance-2-6-flash-launch",
-      "provider": "HiAPI",
-      "offer": "Seedance 2.6 Flash video launch discount",
-      "kind": "promo",
-      "amount": "20% off",
-      "agent_ids": [],
-      "access": [
-        "api",
-        "web"
-      ],
-      "url": "https://hiapi.ai/en/promotions/seedance-2-6-flash-launch",
-      "expires": "2026-12-31",
-      "status": "active",
-      "verified_at": "2026-12-26",
-      "notes": "Paid inference Dec 24–31; text-to-video, image-to-video and reference-to-video; native 1080p, up to 30 seconds. Card, exact unit prices, rate limits, retention and cutoff time unverified. Standard pricing resumes."
-    },
-    {
       "id": "dl-new-free-deepseek",
       "provider": "dl.new",
       "offer": "Free DeepSeek V4.1 Flash 1214 coding API",
@@ -1443,7 +1315,7 @@
       "url": "https://pages.edgeone.ai/use-cases/free-llm-api",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-27",
+      "verified_at": "2027-01-01",
       "notes": "New accounts, limited-time offer, no card or payment method; create Makers API key. Shared across projects, built-in DeepSeek, MiniMax and Hunyuan models. OpenAI and Anthropic compatible. Exact expiry, RPM, retention and paid fallback unverified."
     },
     {
@@ -1451,18 +1323,18 @@
       "provider": "OpenCode",
       "offer": "Console promotional free coding models",
       "kind": "free-tier",
-      "amount": "Free input and output tokens on 11 listed models",
+      "amount": "Free input and output tokens on 12 listed models",
       "agent_ids": [
         "opencode"
       ],
       "access": [
-        "api"
+        "web"
       ],
       "url": "https://opencode.ai/docs/console/models",
       "expires": null,
       "status": "active",
-      "verified_at": "2026-12-28",
-      "notes": "Official Console pricing lists Big Pickle, Muse Ember 1.1, Tidepool Alpha, Iceman, DeepSeek V4.1 Flash 1214, Flint 1.1, Hy4.1 Flash, MiMo-V2.6-Flash, Nemotron 3.5 Lightning, Nemotron 3.5 Super VL and Jev 1.13 as free. API endpoints documented; standalone free-key eligibility, card requirements, RPM and quota unverified. Muse region restricted. DeepSeek provider states zero retention and no training; other preview models may collect feedback. No fixed expiry; avoid paid model fallback."
+      "verified_at": "2027-01-01",
+      "notes": "Application-restricted to OpenCode; third-party clients must use paid models or Go. Free models: Big Pickle, Crux-Alpha, Muse Ember 1.1, Tidepool Alpha, Iceman, DeepSeek V4.1 Flash 1214, Flint 1.1, Hy4.1 Flash, MiMo-V2.6-Flash, Nemotron 3.5 Lightning, Nemotron 3.5 Super VL, Jev 1.13. Card, quotas, RPM and retention vary or unverified; preview models may collect feedback. No fixed expiry."
     },
     {
       "id": "together-ternary-bonsai-27b-free",
@@ -1527,6 +1399,91 @@
       "status": "active",
       "verified_at": "2026-12-30",
       "notes": "Personal Google or Google Workspace accounts; no purchase stated for personal accounts. Omni 2.1 Flash and Lyria 3.5. App only, no standalone API grant established. Card requirement, rate limits, retention and paid fallback unverified. Exact cutoff timezone unverified."
+    },
+    {
+      "id": "hiapi-mistral-5-nano-launch",
+      "provider": "HiAPI",
+      "offer": "Mistral 5 Nano launch discount",
+      "kind": "promo",
+      "amount": "20% off",
+      "agent_ids": [],
+      "access": [
+        "api",
+        "web"
+      ],
+      "url": "https://hiapi.ai/en/promotions",
+      "expires": "2027-01-06",
+      "status": "active",
+      "verified_at": "2027-01-01",
+      "notes": "Paid inference discount, automatic; ends 08:50 UTC January 6. Card requirements, unit rates, throughput and retention unverified; standard paid pricing resumes after expiry."
+    },
+    {
+      "id": "hiapi-hunyuan-image-3-5-preview-launch",
+      "provider": "HiAPI",
+      "offer": "Hunyuan Image 3.5 Preview launch discount",
+      "kind": "promo",
+      "amount": "20% off",
+      "agent_ids": [],
+      "access": [
+        "api",
+        "web"
+      ],
+      "url": "https://hiapi.ai/en/promotions",
+      "expires": "2027-01-06",
+      "status": "active",
+      "verified_at": "2027-01-01",
+      "notes": "Paid inference discount, automatic; ends 08:50 UTC January 6. Card requirements, unit rates, throughput and retention unverified; standard paid pricing resumes after expiry."
+    },
+    {
+      "id": "hiapi-qwen4-max-launch",
+      "provider": "HiAPI",
+      "offer": "Qwen4 Max launch discount",
+      "kind": "promo",
+      "amount": "20% off",
+      "agent_ids": [],
+      "access": [
+        "api",
+        "web"
+      ],
+      "url": "https://hiapi.ai/en/promotions",
+      "expires": "2027-01-06",
+      "status": "active",
+      "verified_at": "2027-01-01",
+      "notes": "Paid inference discount, automatic; ends 08:50 UTC January 6. Card requirements, unit rates, throughput and retention unverified; standard paid pricing resumes after expiry."
+    },
+    {
+      "id": "hiapi-minimax-m4-launch",
+      "provider": "HiAPI",
+      "offer": "MiniMax M4 launch discount",
+      "kind": "promo",
+      "amount": "20% off",
+      "agent_ids": [],
+      "access": [
+        "api",
+        "web"
+      ],
+      "url": "https://hiapi.ai/en/promotions",
+      "expires": "2027-01-06",
+      "status": "active",
+      "verified_at": "2027-01-01",
+      "notes": "Paid inference discount, automatic; ends 08:50 UTC January 6. Card requirements, unit rates, throughput and retention unverified; standard paid pricing resumes after expiry."
+    },
+    {
+      "id": "hiapi-qwen4-35b-a3b-launch",
+      "provider": "HiAPI",
+      "offer": "Qwen4 35B A3B launch discount",
+      "kind": "promo",
+      "amount": "20% off",
+      "agent_ids": [],
+      "access": [
+        "api",
+        "web"
+      ],
+      "url": "https://hiapi.ai/en/promotions",
+      "expires": "2027-01-06",
+      "status": "active",
+      "verified_at": "2027-01-01",
+      "notes": "Paid inference discount, automatic; ends 08:50 UTC January 6. Card requirements, unit rates, throughput and retention unverified; standard paid pricing resumes after expiry."
     }
   ]
 }
